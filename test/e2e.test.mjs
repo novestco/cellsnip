@@ -217,8 +217,11 @@ test("core snip flow: open a PDF, snip value sum and table, jump back to the hig
       window.__excel.selection.rowCount = 1;
       window.__excel.selection.colCount = 1;
       window.__excel.selection.values = [[1234.56]];
+      // Excel on the web's Name Box returns an absolute address.
+      window.__excel.selection.address = "Sheet1!$A$1";
       await onSelectionChanged();
     });
+    assert.equal(await page.locator("#btnGoto").isDisabled(), false);
     await page.waitForFunction(() => document.querySelectorAll(".srcHighlight").length > 0);
     const source = await page.locator("#status").innerText();
     assert.match(source, /invoice\.pdf/);

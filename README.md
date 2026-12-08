@@ -43,7 +43,7 @@ Snip records live on a hidden `_CellSnip` sheet, so they travel with the workboo
 ## Hosted URL
 
 - Site: <https://novestco.github.io/cellsnip/>
-- Task pane: <https://novestco.github.io/cellsnip/taskpane.html?v=3>
+- Task pane: <https://novestco.github.io/cellsnip/taskpane.html?v=4>
 - Manifest: <https://novestco.github.io/cellsnip/manifest.xml>
 
 `manifest.xml` already points at those URLs. `manifest-github.xml` is a copy, so older links keep working.

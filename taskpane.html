@@ -1572,8 +1572,8 @@ async function writeSnip(mode, value, raw, pdfRect, note, shiftKey=false){
     await ctx.sync();
 
     const sheet = rng.worksheet.name;
-    const addr = rng.address.split("!").pop().split(":")[0];
-    const key = `${sheet}!${addr}`;
+    const addr = cellAddress(rng.columnIndex, rng.rowIndex);
+    const key = cellKeyFromIndexes(sheet, rng.columnIndex, rng.rowIndex);
     
     let isMulti = false;
     let existingRec = null;
@@ -1621,6 +1621,9 @@ async function writeSnip(mode, value, raw, pdfRect, note, shiftKey=false){
         targetRng.values = [[value]];
       }
       targetRng.format.fill.color = FILL[mode];
+      if (typeof value === "number" && /\$/.test(String(raw || ""))) {
+        targetRng.numberFormat = [["$#,##0.00;($#,##0.00)"]];
+      }
     }
 
     let rec;
@@ -1643,7 +1646,7 @@ async function writeSnip(mode, value, raw, pdfRect, note, shiftKey=false){
       };
     }
     
-    S.registry.set(key, rec);
+    rememberSnip(rec);
     
     // Warn if same value from same doc is already snipped to another cell
     if (mode === "text" || mode === "sum") {
@@ -1656,7 +1659,6 @@ async function writeSnip(mode, value, raw, pdfRect, note, shiftKey=false){
       }
     }
     
-    await saveRegistry();
     refreshDocSelect(); // update snip count badges
 
     // source comment on the cell
@@ -1684,6 +1686,9 @@ async function writeSnip(mode, value, raw, pdfRect, note, shiftKey=false){
     try { drawHighlight(pdfRect, mode, key); } catch (e) { console.error("highlight", e); }
     status(`${mode} snip → ${key}` + (mode==="sum" ? ` = ${value}` : ""), "ok");
   });
+  // Persist after the cell write. A failed workbook save (OneDrive full, offline)
+  // must not drop the in-memory snip that Go to source uses.
+  await saveRegistry();
 }
 
 async function saveRegistry(){
@@ -1726,7 +1731,38 @@ async function saveRegistry(){
     }
     
     await ctx.sync();
-  }).catch(e => console.error("saveRegistry error:", e));
+    persistSessionSnips();
+  }).catch(e => {
+    console.error("saveRegistry error:", e);
+    persistSessionSnips();
+  });
+}
+
+const SESSION_SNIPS = "cellsnip.sessionSnips";
+
+function rememberSnip(rec) {
+  const key = normalizeCellKey(rec.sheet, rec.addr || rec.key);
+  rec.key = key;
+  rec.addr = key.split("!").pop();
+  S.registry.set(key, rec);
+  persistSessionSnips();
+}
+
+function persistSessionSnips() {
+  try {
+    const all = {};
+    for (const [key, rec] of S.registry.entries()) all[key] = rec;
+    sessionStorage.setItem(SESSION_SNIPS, JSON.stringify(all));
+  } catch (e) { /* sessionStorage can be blocked; the in-memory map still works */ }
+}
+
+function restoreSessionSnips() {
+  try {
+    const all = JSON.parse(sessionStorage.getItem(SESSION_SNIPS) || "{}");
+    for (const [key, rec] of Object.entries(all)) {
+      if (rec && !S.registry.has(key)) S.registry.set(key, rec);
+    }
+  } catch (e) {}
 }
 
 async function loadRegistry(){
@@ -1764,10 +1800,12 @@ async function loadRegistry(){
       }
     });
     initDefaultTemplates();
-    if (S.registry.size) status(`Restored ${S.registry.size} snip(s) from workbook.`, "ok");
-  }catch(e){ 
+  }catch(e){
+    console.error("loadRegistry error:", e);
     initDefaultTemplates();
   }
+  restoreSessionSnips();
+  if (S.registry.size) status(`Restored ${S.registry.size} snip(s).`, "ok");
 }
 
 function initDefaultTemplates() {
@@ -1801,17 +1839,22 @@ function initDefaultTemplates() {
 const safeJson = s => { try{ return JSON.parse(s); }catch(_){ return null; } };
 
 /* ---------------- selection tracking + go to source ---------------- */
+let selectionSerial = 0;
 async function onSelectionChanged(){
+  const serial = ++selectionSerial;
   try{
     await Excel.run(async ctx=>{
       const rng = ctx.workbook.getSelectedRange();
-      rng.load(["address","worksheet/name"]); await ctx.sync();
+      rng.load(["address","rowIndex","columnIndex","worksheet/name"]);
+      await ctx.sync();
+      if (serial !== selectionSerial) return;
       const sheet = rng.worksheet.name;
-      const addr = rng.address.split("!").pop().split(":")[0];
+      const addr = cellAddress(rng.columnIndex, rng.rowIndex);
       S.selectedCell = {sheet, addr};
       $("cellAddr").textContent = `${sheet}!${addr}`;
-      const rec = S.registry.get(`${sheet}!${addr}`);
+      const rec = lookupSnip(S.registry, sheet, rng.columnIndex, rng.rowIndex, rng.address);
       if (rec){
+        S.selectedCell = { sheet: rec.sheet || sheet, addr: rec.addr || addr };
         $("cellSnipInfo").textContent = `${rec.mode} · ${rec.doc} p.${rec.page}`;
         $("btnGoto").disabled = false;
         $("btnDeleteSnip").disabled = false;
@@ -1857,7 +1900,28 @@ async function onSelectionChanged(){
         $("snipDetails").style.display = "none";
       }
     });
-  }catch(_){}
+  } catch (e) {
+    console.error("onSelectionChanged", e);
+  }
+}
+
+function registerSelectionTracking() {
+  // Excel on the web often never fires Office.EventType.DocumentSelectionChanged.
+  // The Excel workbook and worksheet events do fire, including Name Box jumps.
+  try {
+    if (typeof Office !== "undefined" && Office.context && Office.context.document && Office.EventType) {
+      Office.context.document.addHandlerAsync(
+        Office.EventType.DocumentSelectionChanged,
+        function () { return onSelectionChanged(); }
+      );
+    }
+  } catch (e) { console.error("DocumentSelectionChanged", e); }
+  return Excel.run(async ctx => {
+    const notify = function () { return onSelectionChanged(); };
+    ctx.workbook.onSelectionChanged.add(notify);
+    ctx.workbook.worksheets.getActiveWorksheet().onSelectionChanged.add(notify);
+    await ctx.sync();
+  }).catch(e => console.error("Excel selection events", e));
 }
 
 async function deleteSnip(){
@@ -1865,6 +1929,7 @@ async function deleteSnip(){
   const key = `${c.sheet}!${c.addr}`;
   if (!S.registry.has(key)) return;
   S.registry.delete(key);
+  persistSessionSnips();
   $("cellSnipInfo").textContent = "";
   $("btnGoto").disabled = true;
   $("btnDeleteSnip").disabled = true;
@@ -3174,12 +3239,7 @@ async function initCellSnip(){
     wire();
     status("Ready — open a PDF, select a cell, then drag a box.", "ok");
     
-    try {
-      if (typeof Office !== "undefined" && Office.context && Office.context.document) {
-        Office.context.document.addHandlerAsync(
-          Office.EventType.DocumentSelectionChanged, onSelectionChanged);
-      }
-    } catch(e) { console.error("addHandlerAsync failed", e); }
+    try { await registerSelectionTracking(); } catch(e) { console.error("selection tracking", e); }
     
     try { await loadRegistry(); } catch(e) { console.error("loadRegistry error", e); }
     try { await loadDocsFromWorkbook(); } catch(e) { console.error("loadDocsFromWorkbook error", e); }

@@ -411,6 +411,60 @@ function buildG703FieldsFromItems(rawItems) {
   return fields;
 }
 
+function columnLetter(index) {
+  var name = "";
+  var n = index;
+  while (n >= 0) {
+    name = String.fromCharCode(65 + (n % 26)) + name;
+    n = Math.floor(n / 26) - 1;
+  }
+  return name;
+}
+
+function normalizeSheetName(sheet) {
+  return String(sheet || "").trim().replace(/^'/, "").replace(/'$/, "").replace(/''/g, "'");
+}
+
+/* Row and column indexes are 0-based, matching Excel's rowIndex/columnIndex. */
+function cellAddress(colIndex, rowIndex) {
+  return columnLetter(colIndex) + (rowIndex + 1);
+}
+
+function cellKeyFromIndexes(sheet, colIndex, rowIndex) {
+  return normalizeSheetName(sheet) + "!" + cellAddress(colIndex, rowIndex);
+}
+
+/* Name Box and Excel on the web often return $Z$100 or Sheet1!$Z$100.
+   Stored snips use a relative address, Sheet1!Z100. */
+function normalizeCellKey(sheet, address) {
+  var local = String(address || "").trim();
+  var name = sheet ? String(sheet) : "";
+  if (local.indexOf("!") !== -1) {
+    var parts = local.split("!");
+    if (!name) name = parts.slice(0, -1).join("!");
+    local = parts[parts.length - 1];
+  }
+  name = normalizeSheetName(name);
+  local = local.split(":")[0].replace(/\$/g, "");
+  return name + "!" + local;
+}
+
+function lookupSnip(registry, sheet, colIndex, rowIndex, rawAddress) {
+  var primary = cellKeyFromIndexes(sheet, colIndex, rowIndex);
+  if (registry.has(primary)) return registry.get(primary);
+  var alt = normalizeCellKey(sheet, rawAddress);
+  if (alt && registry.has(alt)) return registry.get(alt);
+  var records = registry.values();
+  var rec = records.next();
+  while (!rec.done) {
+    var item = rec.value;
+    var itemKey = normalizeCellKey(item.sheet, item.addr || item.key);
+    if (itemKey === primary || (alt && itemKey === alt)) return item;
+    rec = records.next();
+  }
+  return null;
+}
+
 var CellSnipCore = {
   parseNumbers: parseNumbers,
   coerce: coerce,
@@ -430,7 +484,12 @@ var CellSnipCore = {
   rowHasKey: rowHasKey,
   isCostCode: isCostCode,
   isAmountToken: isAmountToken,
-  buildG703FieldsFromItems: buildG703FieldsFromItems
+  buildG703FieldsFromItems: buildG703FieldsFromItems,
+  columnLetter: columnLetter,
+  cellAddress: cellAddress,
+  cellKeyFromIndexes: cellKeyFromIndexes,
+  normalizeCellKey: normalizeCellKey,
+  lookupSnip: lookupSnip
 };
 
 if (typeof module !== "undefined" && module.exports) {

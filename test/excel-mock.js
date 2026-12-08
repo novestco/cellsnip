@@ -98,6 +98,7 @@
   function selectionRange() {
     var sel = window.__excel.selection;
     var range = makeRange(sel.sheet, sel.row, sel.col, sel.rowCount, sel.colCount);
+    if (sel.address) range.address = sel.address;
     range._values = sel.values;
     range.text = sel.text;
     range.formulas = sel.formulas;
@@ -130,9 +131,14 @@
       return Promise.resolve(callback({
         workbook: {
           getSelectedRange: selectionRange,
+          onSelectionChanged: { add: function () {} },
           comments: { add: function () {} },
           worksheets: {
-            getActiveWorksheet: function () { return getSheet("Sheet1"); },
+            getActiveWorksheet: function () {
+              var sheet = getSheet("Sheet1");
+              sheet.onSelectionChanged = sheet.onSelectionChanged || { add: function () {} };
+              return sheet;
+            },
             getItem: function (name) {
               if (!sheets[name]) throw new Error("Sheet not found: " + name);
               return sheets[name];
