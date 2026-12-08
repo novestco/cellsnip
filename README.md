@@ -1,83 +1,117 @@
-# CellSnip — DataSnipper-style snipping add-in for Excel
+# CellSnip
 
-A lightweight Office Add-in that replicates the core DataSnipper workflow: open PDF support documents in a task pane next to your workbook, drag a box over the document, and the value lands in the selected cell with a permanent, traceable link back to the exact spot in the source.
+CellSnip is a free, Excel-native alternative to DataSnipper for small CPA firms and accountants. Open a PDF beside the workbook, drag a box, and the value lands in the cell you already selected. Every snip keeps a link back to the page and the highlighted region, so you can tick and tie a number without leaving Excel.
 
-## Features
+The snip-to-cell add-in is open source under the [Apache License 2.0](LICENSE). CellSnip Pro is the paid firm tier. It is not for sale yet. The task pane shows those features locked, with a license-key box a billing service can fill in later.
 
-| Mode | What it does |
-|---|---|
-| **Text snip** | Extracts the text in the box into the selected cell (single numbers are written as real numbers, with $ / commas / parentheses handled) |
-| **Sum snip** | Finds every number in the box and writes the total; the component values are recorded in the snip record and cell comment |
-| **Table snip** (beta) | Splits the boxed text into rows/columns and writes a 2D block starting at the selected cell — works on digital PDFs with a text layer |
-| **Table Template + Table Match** | Draw a Row Key column (e.g. cost codes on a G703 Schedule of Values) plus one box per target column once; **Table Match** then takes a column of keys already in Excel (e.g. your cost code list), finds each one on the document — per-page OCR fallback included for scanned schedules of values — and fills in the matching column values next to each key, row by row |
-| **Form Template (anchored)** | Draw fields once on a sample document (e.g. a G702/G703 pay app or a recurring vendor invoice); each field is anchored to its nearby label, not a fixed coordinate, so **Extract Forms** re-finds it on every other document with the same layout, even scanned ones (falls back to a whole-page OCR pass when there's no text layer, so it works on scanned pay apps/invoices, not just digital PDFs). Fields whose anchor can't be found on a given document fall back to the original position and the output cell is flagged (amber fill + comment note) so you know to spot-check it |
-| **Validation snip (✓)** | Marks the selected cell green as "agreed to source" without overwriting its value |
-| **Exception snip (✗)** | Marks the cell red and prompts for an exception note |
-| **Go to source** | Select any snipped cell → jumps the viewer to the source document, page, and highlighted region |
-| **OCR fallback** | Toggle on for scanned documents — runs Tesseract on the boxed region (needs internet for language data on first use) |
-| **Export overview** | Generates a "Snip Overview" worksheet documenting every snip (cell, type, value, document, page, note, timestamp) — your workpaper documentation tab |
-| **Persistence** | Snip records live on a hidden `_CellSnip` worksheet, so they travel **with the workbook**. PDFs are cached in the browser (IndexedDB) and auto-reload next session |
+## Free and Pro
 
-Every snipped cell also gets a color code by snip type and a cell comment with the source reference (Excel desktop / recent versions).
+| | Free (this repo) | CellSnip Pro, planned at $30 / user / month |
+|---|---|---|
+| Open any PDF, including a drag-and-drop | Yes | Yes |
+| Text, sum, and table snips into the selected cell | Yes | Yes |
+| Tie a cell to the source without overwriting it | Yes | Yes |
+| Go to source (page and highlight) | Yes | Yes |
+| Local OCR for scanned pages (runs in the browser) | Yes | Yes |
+| Search the PDF and export a snip backup sheet | Yes | Yes |
+| AI / server-side extraction | | Yes |
+| Form and table templates, table match, form extraction | | Yes |
+| Auto match and batch tie-out | | Yes |
+| Rollforward into the next period | | Yes |
+| Review dashboard and sign-off on a document | | Yes |
+| Team sharing | | Yes |
+
+Free work stays on your machine: the PDF, the snip, and the OCR. Pro is the work that needs a service or a firm workflow. Those buttons sit under **More tools** with a lock. Clicking one opens an upgrade panel. There is no checkout and no license server in this repository, so a key will not turn Pro on until that service exists.
+
+`cellsnip-license.js` is the only gate. `CellSnipLicense.validator` is the function to replace with a call to the license server. The default validator never returns an active Pro plan. Core snips do not call it.
+
+## Use the free add-in
+
+1. Sideload `manifest.xml` (steps below) and open **CellSnip** on the Home tab.
+2. Click **+ PDF**, or drop a PDF on the pane. For a scan, turn on **OCR for scans** before you drag.
+3. Select the destination cell in Excel.
+4. Choose **Text**, **Sum**, or **Table**, then drag a box.
+   - **Text** writes the text. A single amount such as `$1,234.56` or `(1,234.50)` is stored as a number.
+   - **Sum** adds every number in the box.
+   - **Table** writes rows and columns starting at the selected cell.
+5. **Tie ✓** marks the cell as agreed to that source and leaves the amount in place.
+6. Select a snipped cell and click **Go to source**.
+7. **Export backup** writes a sheet listing every snip.
+
+Snip records live on a hidden `_CellSnip` sheet, so they travel with the workbook. PDF bytes are cached in the browser. Someone else who opens the file still needs the PDF to use **Go to source**.
+
+## Hosted URL
+
+- Site: <https://novestco.github.io/cellsnip/>
+- Task pane: <https://novestco.github.io/cellsnip/taskpane.html?v=3>
+- Manifest: <https://novestco.github.io/cellsnip/manifest.xml>
+
+`manifest.xml` already points at those URLs. `manifest-github.xml` is a copy, so older links keep working.
+
+GitHub Pages for this repository publishes the `main` branch. Merging to `main` updates the site. `.github/workflows/pages.yml` runs the tests on every pull request. On `main`, that workflow deploys with GitHub Actions only after a repo admin switches the Pages source:
+
+1. **Settings → Pages → Build and deployment**.
+2. Set **Source** to **GitHub Actions**.
+3. Re-run the **CI** workflow.
+
+Until that switch, the branch publish of `main` is what Excel loads. The workflow says so and does not fail.
+
+## Sideload into Excel
+
+Download `manifest.xml`. Excel will not fetch it from the `github.io` link for you.
+
+**Excel on the web**
+
+1. Open a workbook at [https://excel.office.com](https://excel.office.com).
+2. **Home → Add-ins → More Add-ins → My Add-ins → Upload My Add-in**, and choose `manifest.xml`.
+3. **Home → Open CellSnip**.
+
+**Excel for Windows**
+
+1. Put `manifest.xml` in a folder such as `C:\AddIns` and share that folder with your own account. Note the UNC path, for example `\\YOURPC\AddIns`.
+2. **File → Options → Trust Center → Trust Center Settings → Trusted Add-in Catalogs**.
+3. Paste the UNC path, check **Show in Menu**, and restart Excel.
+4. **Home → Add-ins → More Add-ins → Shared Folder → CellSnip**.
+
+**Excel for Mac**
+
+1. Copy `manifest.xml` to `/Users/<you>/Library/Containers/com.microsoft.Excel/Data/Documents/wef` (create `wef` if needed).
+2. Restart Excel. The add-in is under **Home → Add-ins**.
+
+The task pane has to be served over HTTPS.
+
+### Local preview
+
+```bash
+npm install
+npx --yes http-server . -p 3000
+```
+
+Excel still requires HTTPS. For a localhost manifest, install `office-addin-dev-certs` and point the manifest at `https://localhost:3000` before you sideload. The copy in git stays on the GitHub Pages URLs.
+
+## Tests
+
+```bash
+npm install
+npm test
+```
+
+The tests cover number parsing, the license gate, and a browser run that opens a PDF, snips a value, a sum, and a table, jumps back to the highlight, reads a scanned page with local OCR, and checks that a Pro button opens the upgrade panel. They do not drive real Excel. Sideloading still needs a person with Excel.
 
 ## Files
 
-- `manifest.xml` — the add-in manifest you sideload into Excel
-- `taskpane.html` — the entire app (single file; PDF.js + Tesseract.js from CDN)
-- `icon-16/32/80.png` — ribbon icons
+| File | Role |
+|---|---|
+| `taskpane.html` | The task pane |
+| `cellsnip-core.js` | Snip math shared with the tests (free) |
+| `cellsnip-license.js` | Pro feature gate and the validator plug-in |
+| `dialog.html` | File picker when Excel blocks the in-pane chooser |
+| `manifest.xml` | Sideload this |
+| `LICENSE` | Apache License 2.0 |
 
-## Deployment (one-time, ~10 minutes)
+## Limits
 
-Office add-ins must be served over **HTTPS**. The easiest zero-infrastructure option is GitHub Pages, which you already use:
-
-### 1. Host the files on GitHub Pages
-1. Create a repo (e.g. `cellsnip`), add `taskpane.html` and the three icons.
-2. Repo → Settings → Pages → Deploy from branch → `main` / root.
-3. Your app is now at `https://YOURUSERNAME.github.io/cellsnip/taskpane.html`.
-
-### 2. Point the manifest at it
-Find/replace `https://YOUR-HOST-URL` in `manifest.xml` with `https://YOURUSERNAME.github.io/cellsnip` (no trailing slash).
-
-### 3. Sideload into Excel
-
-**Excel for Windows (shared-folder catalog):**
-1. Create a folder, e.g. `C:\AddIns`, and share it with yourself: right-click → Properties → Sharing → Share → add your own account → note the network path (`\\YOURPC\AddIns`).
-2. Put `manifest.xml` in that folder.
-3. Excel → File → Options → Trust Center → Trust Center Settings → **Trusted Add-in Catalogs** → paste the network path → check "Show in Menu" → OK → restart Excel.
-4. Home ribbon → Add-ins → **More Add-ins** (or Insert → My Add-ins) → **Shared Folder** tab → CellSnip.
-
-**Excel on the web (fastest to test):** Home → Add-ins → More Add-ins → **My Add-ins → Upload My Add-in** → pick `manifest.xml`.
-
-### Local development alternative
-If you'd rather iterate locally before publishing:
-```bash
-npm i -g office-addin-dev-certs http-server
-office-addin-dev-certs install
-http-server . -S -C ~/.office-addin-dev-certs/localhost.crt -K ~/.office-addin-dev-certs/localhost.key -p 3000
-```
-Then set the manifest URLs to `https://localhost:3000` and sideload the same way.
-
-## Usage
-
-1. Open the task pane, click **+ PDF**, load one or more support documents (invoices, bank statements, loan portals, draw detail…).
-2. Click the cell in Excel where the value should go.
-3. Pick a snip mode, drag a box on the document. The value writes to the cell and the selection moves down one row so you can rip through a column of support quickly.
-4. Later: select any snipped cell → **Go to source** highlights exactly where it came from.
-5. Before archiving: **Export overview** to generate the documentation sheet.
-
-## Known limits vs. DataSnipper
-
-- **Document matching / auto-reconcile** (matching a whole ledger against a stack of PDFs automatically) is not implemented — snips are manual.
-- Table snip (the freehand rows/columns mode) needs a digital text layer; column detection is heuristic, so verify the output.
-- Form Template fields anchor to nearby label text (left of the box, or above for table-style columns); a field with no distinguishable nearby label still falls back to its fixed drawn position. On scanned documents, the anchor label itself has to be read back correctly by OCR to be found again — turn on **OCR fallback** before building *and* before running Extract Forms on scanned forms.
-- Table Match/Table Template column x-positions are still fixed per template (not anchored to a header the way Form Template fields are) — it assumes every document uses the same column layout, which holds for repeated scans of the same form (e.g. monthly G703s from the same GC) but not for a mix of different vendors' schedules of values.
-- The G703 auto-detect template builder (scans a digital text layer to guess column positions automatically) doesn't have an OCR path yet — on a scanned G703, build the Table Template manually instead (draw the Row Key column + each target column once; this takes a few seconds and doesn't need any text extraction to succeed).
-- Both Table Match and Extract Forms OCR a full page once (cached) rather than each cell/field individually, but a large scanned document with many pages can still take a while the first time — subsequent extractions against the same loaded document reuse the cached OCR text.
-- No confidence/review-queue UI beyond the per-cell amber flag on Extract Forms output — there's no batch summary of low-confidence fields yet.
-- PDFs are cached per machine/browser, not embedded in the workbook. If a colleague opens the file, snip records and the overview travel with it, but they'd need the source PDFs to use "Go to source." (Embedding PDFs in the workbook is possible via base64 in the hidden sheet but bloats file size fast — happy to add it as an option.)
-- Cell comments require Excel 2019+/365 (ExcelApi 1.10); on older builds the snip still works, just without the comment.
-
-## Where things are stored
-
-- Hidden worksheet `_CellSnip` (unhide via right-click sheet tabs if you ever want to inspect/audit it): one row per snip with cell, type, value, document, page, PDF coordinates, extracted text, timestamp.
-- Browser IndexedDB database `cellsnip`: cached PDF bytes keyed by filename.
+- Table columns are inferred from gaps. Check the block Excel writes.
+- OCR quality depends on the scan. The language data is downloaded on first use.
+- Cell comments need Excel 2019 or Microsoft 365. The snip still works without them.
+- The Pro lock is a client-side gate so the product has a place to plug in billing. It is not copy protection. Charging for AI and team features has to happen on a server.

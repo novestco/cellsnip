@@ -1,0 +1,35 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>CellSnip</title>
+  <style>
+    body{font-family:"Segoe UI",system-ui,sans-serif;max-width:720px;margin:48px auto;padding:0 20px;color:#1b2a3a;line-height:1.5}
+    h1{font-size:28px;margin-bottom:8px} h1 b{color:#b8860b}
+    a{color:#2e6da4}
+    table{border-collapse:collapse;width:100%;font-size:14px;margin:12px 0 24px}
+    th,td{text-align:left;border-bottom:1px solid #e6e0d4;padding:6px 8px;vertical-align:top}
+    th{font-size:12px;color:#7d8b99}
+    code{background:#f5f3ee;padding:1px 4px;border-radius:4px}
+  </style>
+</head>
+<body>
+  <h1>Cell<b>Snip</b></h1>
+  <p>A free Excel add-in for small CPA firms. Snip a value or a table from a PDF into the cell you have selected, and jump back to the highlighted source later.</p>
+  <p>Sideload <a href="manifest.xml">manifest.xml</a>. The task pane is <a href="taskpane.html">taskpane.html</a>. Steps are in the <a href="https://github.com/novestco/cellsnip#sideload-into-excel">README</a>. The code is <a href="https://github.com/novestco/cellsnip/blob/main/LICENSE">Apache-2.0</a>.</p>
+
+  <h2 id="pro">CellSnip Pro</h2>
+  <p>Pro is the firm tier, planned at <strong>$30 per user each month</strong>. Checkout is not open. There is no license server in this repo yet, so a key entered in the add-in will not unlock Pro.</p>
+  <table>
+    <thead><tr><th></th><th>Free</th><th>Pro</th></tr></thead>
+    <tbody>
+      <tr><td>Snip text, sums, and tables into Excel</td><td>Yes</td><td>Yes</td></tr>
+      <tr><td>Link and highlight back to the PDF</td><td>Yes</td><td>Yes</td></tr>
+      <tr><td>Local OCR for scans</td><td>Yes</td><td>Yes</td></tr>
+      <tr><td>AI extraction, templates, rollforward, review sign-off, team sharing</td><td></td><td>Planned</td></tr>
+    </tbody>
+  </table>
+  <p>When billing exists, the add-in will call a license check from <code>cellsnip-license.js</code>. This page is only the placeholder that the upgrade button links to.</p>
+</body>
+</html>

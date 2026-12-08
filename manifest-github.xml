@@ -6,14 +6,14 @@
            xsi:type="TaskPaneApp">
 
   <Id>07517983-9fb0-4a02-a9ad-7ec9b93823e1</Id>
-  <Version>1.0.0.0</Version>
+  <Version>1.1.0.0</Version>
   <ProviderName>Kevin Keane</ProviderName>
   <DefaultLocale>en-US</DefaultLocale>
   <DisplayName DefaultValue="CellSnip"/>
-  <Description DefaultValue="Snip values from PDF support directly into Excel cells with a traceable link back to the source document."/>
+  <Description DefaultValue="Snip values from any PDF into Excel cells, with a link back to the exact spot in the source."/>
   <IconUrl DefaultValue="https://novestco.github.io/cellsnip/icon-32.png"/>
   <HighResolutionIconUrl DefaultValue="https://novestco.github.io/cellsnip/icon-80.png"/>
-  <SupportUrl DefaultValue="https://novestco.github.io/cellsnip"/>
+  <SupportUrl DefaultValue="https://novestco.github.io/cellsnip/"/>
 
   <Hosts>
     <Host Name="Workbook"/>
@@ -26,13 +26,15 @@
   </Requirements>
 
   <DefaultSettings>
-    <SourceLocation DefaultValue="https://novestco.github.io/cellsnip/taskpane.html"/>
+    <SourceLocation DefaultValue="https://novestco.github.io/cellsnip/taskpane.html?v=3"/>
   </DefaultSettings>
 
   <Permissions>ReadWriteDocument</Permissions>
 
   <AppDomains>
     <AppDomain>https://novestco.github.io</AppDomain>
+    <AppDomain>https://cdnjs.cloudflare.com</AppDomain>
+    <AppDomain>https://cdn.jsdelivr.net</AppDomain>
   </AppDomains>
 
   <VersionOverrides xmlns="http://schemas.microsoft.com/office/taskpaneappversionoverrides" xsi:type="VersionOverridesV1_0">
@@ -77,14 +79,14 @@
         <bt:Image id="CellSnip.Icon80" DefaultValue="https://novestco.github.io/cellsnip/icon-80.png"/>
       </bt:Images>
       <bt:Urls>
-        <bt:Url id="CellSnip.Taskpane.Url" DefaultValue="https://novestco.github.io/cellsnip/taskpane.html"/>
+        <bt:Url id="CellSnip.Taskpane.Url" DefaultValue="https://novestco.github.io/cellsnip/taskpane.html?v=3"/>
       </bt:Urls>
       <bt:ShortStrings>
         <bt:String id="CellSnip.GroupLabel" DefaultValue="CellSnip"/>
         <bt:String id="CellSnip.TaskpaneButtonLabel" DefaultValue="Open CellSnip"/>
       </bt:ShortStrings>
       <bt:LongStrings>
-        <bt:String id="CellSnip.TaskpaneButtonTooltip" DefaultValue="Snip values from PDF support into cells with a link back to the source."/>
+        <bt:String id="CellSnip.TaskpaneButtonTooltip" DefaultValue="Snip a value or table from a PDF into the selected cell, and jump back to the source later."/>
       </bt:LongStrings>
     </Resources>
   </VersionOverrides>

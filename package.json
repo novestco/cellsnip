@@ -1,0 +1,13 @@
+{
+  "name": "cellsnip",
+  "private": true,
+  "description": "Excel task pane for snipping PDF values into cells.",
+  "scripts": {
+    "test": "node --test test/*.test.mjs"
+  },
+  "devDependencies": {
+    "acorn": "^8.14.0",
+    "pdf-lib": "^1.17.1",
+    "playwright": "^1.49.1"
+  }
+}

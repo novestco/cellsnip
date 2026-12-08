@@ -1,0 +1,69 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+concurrency:
+  group: cellsnip-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npx playwright install --with-deps chromium
+      - run: npm test
+
+  deploy:
+    needs: test
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: See how GitHub Pages is configured
+        id: pages
+        run: |
+          build_type=$(gh api "repos/${{ github.repository }}/pages" --jq .build_type || echo unknown)
+          echo "build_type=$build_type" >> "$GITHUB_OUTPUT"
+          echo "Pages build_type=$build_type"
+        env:
+          GH_TOKEN: ${{ github.token }}
+      - name: Assemble static site
+        if: steps.pages.outputs.build_type == 'workflow'
+        run: |
+          mkdir -p _site
+          cp index.html taskpane.html dialog.html cellsnip-core.js cellsnip-license.js \
+            manifest.xml manifest-github.xml icon-16.png icon-32.png icon-80.png README.md LICENSE .nojekyll _site/
+      - name: Upload Pages artifact
+        if: steps.pages.outputs.build_type == 'workflow'
+        uses: actions/upload-pages-artifact@v3
+        with:
+          path: _site
+      - name: Deploy to GitHub Pages
+        if: steps.pages.outputs.build_type == 'workflow'
+        id: deployment
+        uses: actions/deploy-pages@v4
+      - name: Branch deploy is still the live source
+        if: steps.pages.outputs.build_type != 'workflow'
+        run: |
+          echo "GitHub Pages is not set to GitHub Actions (build_type=${{ steps.pages.outputs.build_type }})."
+          echo "The existing branch deploy of main will publish this commit."
+          echo "To switch: Settings → Pages → Build and deployment → Source: GitHub Actions, then re-run this workflow."
