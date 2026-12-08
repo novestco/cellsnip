@@ -30,7 +30,7 @@ Do these steps in order. Items marked **human** cannot be done from this reposit
 
 Privacy and terms are separate pages. A terms page is not a substitute for the privacy policy.
 
-The support page must stay public, with no sign-in. **Human:** confirm `support@novestco.com` is a mailbox you read, then delete the TODO sentence on `support.html`, `privacy.html`, and `terms.html`.
+The support page must stay public, with no sign-in. The contact address is `kevin@novest.co`.
 
 ## 3. Marketplace listing
 
@@ -80,7 +80,6 @@ State explicitly:
 ## What only a human can do
 
 - Partner Center enrollment, identity, and clicking Submit.
-- Confirm or replace `support@novestco.com`.
 - Decide whether to accept Microsoft's Standard Contract or keep `terms.html`.
 - Replace the browser-rendered screenshots with captures from inside Excel if you want the host chrome in the listing.
 - Build the Stripe product and the license server, then replace `CellSnipLicense.validator` in `cellsnip-license.js`. Until that ships, do not tell reviewers that a key unlocks Pro.
