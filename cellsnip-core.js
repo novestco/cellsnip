@@ -449,6 +449,26 @@ function normalizeCellKey(sheet, address) {
   return name + "!" + local;
 }
 
+/* Keep Go to source clickable once any snip exists. Excel on the web often
+   never reports selection changes, and a disabled button cannot recover. */
+function selectionControls(registrySize, matched) {
+  var enabled = registrySize > 0 || !!matched;
+  return { gotoEnabled: enabled, deleteEnabled: enabled };
+}
+
+function formatSelectionDebug(info) {
+  info = info || {};
+  var parts = [
+    "Selection " + (info.raw || "—"),
+    "key " + (info.key || "—"),
+    info.matchedKey ? ("match " + info.matchedKey) : "no match",
+    (info.registrySize || 0) + " snips"
+  ];
+  if (info.hooks) parts.push(String(info.hooks));
+  if (info.error) parts.push("error " + info.error);
+  return parts.join(" · ");
+}
+
 function lookupSnip(registry, sheet, colIndex, rowIndex, rawAddress) {
   var primary = cellKeyFromIndexes(sheet, colIndex, rowIndex);
   if (registry.has(primary)) return registry.get(primary);
@@ -489,7 +509,9 @@ var CellSnipCore = {
   cellAddress: cellAddress,
   cellKeyFromIndexes: cellKeyFromIndexes,
   normalizeCellKey: normalizeCellKey,
-  lookupSnip: lookupSnip
+  lookupSnip: lookupSnip,
+  selectionControls: selectionControls,
+  formatSelectionDebug: formatSelectionDebug
 };
 
 if (typeof module !== "undefined" && module.exports) {

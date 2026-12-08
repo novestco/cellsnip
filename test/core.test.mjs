@@ -45,6 +45,20 @@ test("Name Box addresses match the snip key", () => {
   assert.equal(core.lookupSnip(registry, "Sheet1", 25, 100, "$Z$101"), null);
 });
 
+test("Go to source stays available once a snip exists", () => {
+  assert.deepEqual(core.selectionControls(0, false), { gotoEnabled: false, deleteEnabled: false });
+  assert.equal(core.selectionControls(1, false).gotoEnabled, true);
+  assert.equal(core.selectionControls(0, true).gotoEnabled, true);
+  const line = core.formatSelectionDebug({
+    raw: "Sheet1!$Z$100",
+    key: "Sheet1!Z100",
+    matchedKey: "Sheet1!Z100",
+    registrySize: 1
+  });
+  assert.match(line, /Sheet1!\$Z\$100/);
+  assert.match(line, /match Sheet1!Z100/);
+});
+
 test("a key matches the whole token, not a longer code", () => {
   assert.equal(core.rowHasKey("01-100 Earthwork 2,500.00", "01-100"), true);
   assert.equal(core.rowHasKey("01-1000 Earthwork 2,500.00", "01-100"), false);
