@@ -6,14 +6,20 @@
            xsi:type="TaskPaneApp">
 
   <Id>07517983-9fb0-4a02-a9ad-7ec9b93823e1</Id>
-  <Version>1.1.0.0</Version>
-  <ProviderName>Kevin Keane</ProviderName>
+  <Version>1.2.0.0</Version>
+  <ProviderName>Novestco</ProviderName>
   <DefaultLocale>en-US</DefaultLocale>
   <DisplayName DefaultValue="CellSnip"/>
-  <Description DefaultValue="Snip values from any PDF into Excel cells, with a link back to the exact spot in the source."/>
+  <Description DefaultValue="Snip a PDF value or table into the selected Excel cell and jump back to the source. Local OCR is included. Some firm features require a separate CellSnip Pro subscription from Novestco, which Microsoft does not bill."/>
   <IconUrl DefaultValue="https://novestco.github.io/cellsnip/icon-32.png"/>
-  <HighResolutionIconUrl DefaultValue="https://novestco.github.io/cellsnip/icon-80.png"/>
-  <SupportUrl DefaultValue="https://novestco.github.io/cellsnip/"/>
+  <HighResolutionIconUrl DefaultValue="https://novestco.github.io/cellsnip/icon-64.png"/>
+  <SupportUrl DefaultValue="https://novestco.github.io/cellsnip/support.html"/>
+
+  <AppDomains>
+    <AppDomain>https://novestco.github.io</AppDomain>
+    <AppDomain>https://cdnjs.cloudflare.com</AppDomain>
+    <AppDomain>https://cdn.jsdelivr.net</AppDomain>
+  </AppDomains>
 
   <Hosts>
     <Host Name="Workbook"/>
@@ -30,12 +36,6 @@
   </DefaultSettings>
 
   <Permissions>ReadWriteDocument</Permissions>
-
-  <AppDomains>
-    <AppDomain>https://novestco.github.io</AppDomain>
-    <AppDomain>https://cdnjs.cloudflare.com</AppDomain>
-    <AppDomain>https://cdn.jsdelivr.net</AppDomain>
-  </AppDomains>
 
   <VersionOverrides xmlns="http://schemas.microsoft.com/office/taskpaneappversionoverrides" xsi:type="VersionOverridesV1_0">
     <Hosts>

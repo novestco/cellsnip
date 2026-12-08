@@ -45,6 +45,9 @@ Snip records live on a hidden `_CellSnip` sheet, so they travel with the workboo
 - Site: <https://novestco.github.io/cellsnip/>
 - Task pane: <https://novestco.github.io/cellsnip/taskpane.html?v=4>
 - Manifest: <https://novestco.github.io/cellsnip/manifest.xml>
+- Privacy: <https://novestco.github.io/cellsnip/privacy.html>
+- Terms: <https://novestco.github.io/cellsnip/terms.html>
+- Support: <https://novestco.github.io/cellsnip/support.html>
 
 `manifest.xml` already points at those URLs. `manifest-github.xml` is a copy, so older links keep working.
 

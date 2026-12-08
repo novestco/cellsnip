@@ -68,7 +68,7 @@
     display:flex;justify-content:center;align-items:flex-start;padding:10px}
   #pageBox{position:relative;box-shadow:0 1px 6px rgba(27,42,58,.25);background:#fff}
   #pdfCanvas{display:block}
-  #overlay{position:absolute;inset:0;cursor:crosshair}
+  #overlay{position:absolute;inset:0;cursor:crosshair;touch-action:none}
   #selRect{position:absolute;border:1.5px dashed var(--accent);background:rgba(184,134,11,.12);display:none;pointer-events:none}
   .srcHighlight{position:absolute;border:2px solid #b8860b;background:rgba(184,134,11,.15);pointer-events:none;}
   @keyframes blinkFlash { 0%{opacity:1;} 50%{opacity:0.3;} 100%{opacity:1;} }
@@ -303,7 +303,7 @@
 <div id="upgradeModal" style="display:none; position:absolute; top:48px; left:12px; right:12px; background:#fff; color:#1b2a3a; border:1px solid #d8d3c8; box-shadow:0 8px 24px rgba(27,42,58,.25); padding:14px; z-index:1001; border-radius:8px;">
   <div style="font-weight:700; font-size:14px; margin-bottom:6px;">CellSnip Pro</div>
   <div id="upgradeLead" style="font-size:12px; margin-bottom:8px;">CellSnip Pro is the firm tier.</div>
-  <p style="font-size:12px; margin-bottom:10px;">Pro is planned at <b>$30 per user each month</b>. It adds AI extraction, team review sign-off, and firm workflows. Checkout is not open yet.</p>
+  <p style="font-size:12px; margin-bottom:10px;">Pro is a separate Novestco subscription, planned at <b>$30 per user each month</b>. It is not billed by Microsoft. It adds AI extraction, team review sign-off, and firm workflows. Snipping, local OCR, and Go to source stay free. Checkout is not open yet.</p>
   <p style="font-size:12px; margin-bottom:10px;"><a id="upgradeLink" href="https://novestco.github.io/cellsnip/#pro">See what Pro includes</a></p>
   <label style="font-size:11px; display:block; margin-bottom:4px;">License key</label>
   <input id="licenseKeyInput" type="text" autocomplete="off" placeholder="Paste a key from the license server" style="width:100%; padding:6px; border:1px solid #ccc; border-radius:4px; margin-bottom:8px; box-sizing:border-box;">
@@ -934,13 +934,15 @@ function drawHighlight(rect, mode, key) {
 const overlay = $("overlay"), selRect = $("selRect");
 let dragStart = null;
 
-overlay.addEventListener("mousedown", e=>{
+overlay.addEventListener("pointerdown", e=>{
+  if (e.button !== undefined && e.button !== 0) return;
+  overlay.setPointerCapture(e.pointerId);
   const r = overlay.getBoundingClientRect();
   dragStart = {x: e.clientX - r.left, y: e.clientY - r.top};
   Object.assign(selRect.style, {left:dragStart.x+"px", top:dragStart.y+"px", width:"0", height:"0", display:"block"});
   e.preventDefault();
 });
-overlay.addEventListener("mousemove", e=>{
+overlay.addEventListener("pointermove", e=>{
   if (!dragStart) return;
   const r = overlay.getBoundingClientRect();
   const x = e.clientX - r.left, y = e.clientY - r.top;
@@ -948,7 +950,7 @@ overlay.addEventListener("mousemove", e=>{
     left: Math.min(x, dragStart.x)+"px", top: Math.min(y, dragStart.y)+"px",
     width: Math.abs(x - dragStart.x)+"px", height: Math.abs(y - dragStart.y)+"px"});
 });
-window.addEventListener("mouseup", async e=>{
+overlay.addEventListener("pointerup", async e=>{
   if (!dragStart) return;
   const r = overlay.getBoundingClientRect();
   const x2 = Math.min(Math.max(e.clientX - r.left, 0), r.width);
@@ -960,6 +962,7 @@ window.addEventListener("mouseup", async e=>{
   if (rect.w < 5 || rect.h < 5) return;   // ignore stray clicks
   await handleSnip(rect, e.shiftKey);
 });
+overlay.addEventListener("pointercancel", ()=>{ dragStart = null; selRect.style.display = "none"; });
 
 /* viewport(css px) rect -> PDF user-space rect [x1,y1,x2,y2] (y up) */
 function toPdfRect(rect){

@@ -50,8 +50,10 @@ jobs:
         if: steps.pages.outputs.build_type == 'workflow'
         run: |
           mkdir -p _site
-          cp index.html taskpane.html dialog.html cellsnip-core.js cellsnip-license.js \
-            manifest.xml manifest-github.xml icon-16.png icon-32.png icon-80.png README.md LICENSE .nojekyll _site/
+          cp index.html privacy.html terms.html support.html taskpane.html dialog.html \
+            cellsnip-core.js cellsnip-license.js manifest.xml manifest-github.xml \
+            icon-16.png icon-32.png icon-64.png icon-80.png icon-128.png \
+            README.md LICENSE .nojekyll _site/
       - name: Upload Pages artifact
         if: steps.pages.outputs.build_type == 'workflow'
         uses: actions/upload-pages-artifact@v3
