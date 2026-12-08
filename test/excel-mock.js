@@ -130,8 +130,20 @@
     run: function (callback) {
       return Promise.resolve(callback({
         workbook: {
-          getSelectedRange: selectionRange,
-          getActiveCell: selectionRange,
+          getSelectedRange: function () {
+            if (window.__excel.failReads > 0) {
+              window.__excel.failReads--;
+              throw new Error("An internal error has occurred.");
+            }
+            return selectionRange();
+          },
+          getActiveCell: function () {
+            if (window.__excel.failReads > 0) {
+              window.__excel.failReads--;
+              throw new Error("An internal error has occurred.");
+            }
+            return selectionRange();
+          },
           onSelectionChanged: { add: function () {} },
           comments: { add: function () {} },
           worksheets: {

@@ -103,6 +103,23 @@ test("core snip flow: open a PDF, snip value sum and table, jump back to the hig
       primary: [...document.querySelectorAll("#modes .mode")].map(el => el.dataset.mode),
       tableMatchHidden: document.getElementById("moreTools").contains(document.getElementById("btnTableMatch"))
     }));
+    await page.evaluate(() => { window.__excel.failReads = 2; });
+    await page.evaluate(() => refreshSelectionUi({ jump: false }).catch(() => {}));
+    assert.doesNotMatch(await page.locator("#status").innerText(), /internal error/i);
+    await page.evaluate(() => {
+      window.__excel.failReads = 0;
+      window.__excel.selection.row = 99;
+      window.__excel.selection.col = 25;
+      window.__excel.selection.address = "Sheet1!$Z$100";
+    });
+    await page.evaluate(() => refreshSelectionUi({ jump: false }));
+    assert.equal(await page.locator("#cellAddr").innerText(), "Sheet1!Z100");
+    await page.evaluate(() => {
+      window.__excel.selection.row = 0;
+      window.__excel.selection.col = 0;
+      window.__excel.selection.address = "";
+    });
+
     assert.deepEqual(wired, {
       file: true,
       prev: true,
@@ -225,12 +242,14 @@ test("core snip flow: open a PDF, snip value sum and table, jump back to the hig
       return text.includes("Sheet1!$A$1") && text.includes("match Sheet1!A1");
     }, null, { timeout: 4000 });
     assert.equal(await page.locator("#btnGoto").isDisabled(), false);
+    await page.evaluate(() => {
+      document.getElementById("status").textContent = "";
+      document.querySelectorAll(".srcHighlight.pulse").forEach(el => el.classList.remove("pulse"));
+    });
     await page.click("#btnGoto");
-    await page.waitForFunction(() => /invoice\.pdf/.test(document.getElementById("status").textContent), null, { timeout: 4000 });
-    await page.waitForFunction(() => document.querySelectorAll(".srcHighlight").length > 0);
-    const source = await page.locator("#status").innerText();
-    assert.match(source, /invoice\.pdf/);
-    assert.match(source, /page 1/i);
+    await page.waitForFunction(() => document.getElementById("status").textContent === "Source for Sheet1!A1: page 1", null, { timeout: 4000 });
+    await page.waitForFunction(() => document.querySelector(".srcHighlight.pulse"));
+    assert.equal(await page.locator("#cellAddr").innerText(), "Sheet1!A1");
 
     await page.click("#btnNext");
     await page.waitForFunction(() => document.getElementById("pageNum").value === "2");

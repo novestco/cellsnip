@@ -456,6 +456,18 @@ function selectionControls(registrySize, matched) {
   return { gotoEnabled: enabled, deleteEnabled: enabled };
 }
 
+function nextPollDelay(failed) {
+  return failed ? 1500 : 700;
+}
+
+function sourceStatusLine(sheet, addr, page) {
+  return "Source for " + sheet + "!" + addr + ": page " + page;
+}
+
+function officeErrorIsVisible(elapsedMs) {
+  return elapsedMs >= 5000;
+}
+
 function formatSelectionDebug(info) {
   info = info || {};
   var parts = [
@@ -511,7 +523,10 @@ var CellSnipCore = {
   normalizeCellKey: normalizeCellKey,
   lookupSnip: lookupSnip,
   selectionControls: selectionControls,
-  formatSelectionDebug: formatSelectionDebug
+  formatSelectionDebug: formatSelectionDebug,
+  nextPollDelay: nextPollDelay,
+  sourceStatusLine: sourceStatusLine,
+  officeErrorIsVisible: officeErrorIsVisible
 };
 
 if (typeof module !== "undefined" && module.exports) {
