@@ -57,7 +57,7 @@ async function openPane(base) {
       body: fs.readFileSync(path.join(root, "test/excel-mock.js"), "utf8")
     });
   });
-  await page.goto(base + "/taskpane.html", { waitUntil: "domcontentloaded" });
+  await page.goto(base + "/taskpane.html?debug=1", { waitUntil: "domcontentloaded" });
   await page.waitForFunction(() => {
     const status = document.getElementById("status");
     return status && status.textContent.startsWith("Ready");
@@ -211,7 +211,7 @@ test("core snip flow: open a PDF, snip value sum and table, jump back to the hig
     assert.ok(flat.includes("Rent") && flat.includes("Fees"), JSON.stringify(tableValue));
     assert.ok(flat.map(Number).includes(500) && flat.map(Number).includes(25.5), JSON.stringify(tableValue));
 
-    await page.evaluate(async () => {
+    await page.evaluate(() => {
       window.__excel.selection.row = 0;
       window.__excel.selection.col = 0;
       window.__excel.selection.rowCount = 1;
@@ -219,9 +219,14 @@ test("core snip flow: open a PDF, snip value sum and table, jump back to the hig
       window.__excel.selection.values = [[1234.56]];
       // Excel on the web's Name Box returns an absolute address.
       window.__excel.selection.address = "Sheet1!$A$1";
-      await onSelectionChanged();
     });
+    await page.waitForFunction(() => {
+      const text = document.getElementById("selectionDebug").textContent;
+      return text.includes("Sheet1!$A$1") && text.includes("match Sheet1!A1");
+    }, null, { timeout: 4000 });
     assert.equal(await page.locator("#btnGoto").isDisabled(), false);
+    await page.click("#btnGoto");
+    await page.waitForFunction(() => /invoice\.pdf/.test(document.getElementById("status").textContent), null, { timeout: 4000 });
     await page.waitForFunction(() => document.querySelectorAll(".srcHighlight").length > 0);
     const source = await page.locator("#status").innerText();
     assert.match(source, /invoice\.pdf/);

@@ -213,6 +213,7 @@
     <button id="btnGoto" class="small" disabled title="Jump to the source of the selected cell's snip">Go to source</button>
     <button id="btnDeleteSnip" class="small" disabled title="Delete this snip" style="background:#e74c3c;">Delete</button>
   </div>
+  <div id="selectionDebug" style="display:none; margin-top:4px; font-family:Consolas,monospace; font-size:10px; color:#64748b; word-break:break-all;"></div>
   <div id="snipDetails" style="display:none; margin-top: 8px; border-top: 1px solid #eee; padding-top: 8px;">
     <div style="font-size: 11px; font-weight: bold; margin-bottom: 4px; color: var(--accent);">Snip Preview</div>
     <div id="snipPreviewImgContainer" style="text-align:center; background: #fafafa; border: 1px solid #ddd; padding: 4px; border-radius: 4px;">
@@ -1842,100 +1843,194 @@ function initDefaultTemplates() {
 const safeJson = s => { try{ return JSON.parse(s); }catch(_){ return null; } };
 
 /* ---------------- selection tracking + go to source ---------------- */
-let selectionSerial = 0;
-async function onSelectionChanged(){
-  const serial = ++selectionSerial;
-  try{
-    await Excel.run(async ctx=>{
-      const rng = ctx.workbook.getSelectedRange();
-      rng.load(["address","rowIndex","columnIndex","worksheet/name"]);
-      await ctx.sync();
-      if (serial !== selectionSerial) return;
-      const sheet = rng.worksheet.name;
-      const addr = cellAddress(rng.columnIndex, rng.rowIndex);
-      S.selectedCell = {sheet, addr};
-      $("cellAddr").textContent = `${sheet}!${addr}`;
-      const rec = lookupSnip(S.registry, sheet, rng.columnIndex, rng.rowIndex, rng.address);
-      if (rec){
-        S.selectedCell = { sheet: rec.sheet || sheet, addr: rec.addr || addr };
-        $("cellSnipInfo").textContent = `${rec.mode} · ${rec.doc} p.${rec.page}`;
-        $("btnGoto").disabled = false;
-        $("btnDeleteSnip").disabled = false;
-        $("snipEditValue").value = rec.value || "";
-        $("snipEditNote").value = rec.note || "";
-        // Pull the source document up before returning, so the highlight and
-        // status are in place when the selection change finishes.
-        try {
-          await gotoSource();
-          $("snipDetails").style.display = "block";
-          const container = $("snipPreviewImgContainer");
-          container.innerHTML = ""; // clear
-          
-          const snipsToRender = rec.multi ? rec.multi : [rec];
-          for (const s of snipsToRender) {
-            if (s.rect) {
-              try {
-                // if it's from another doc/page, we temporarily load it or just show an error if it's not the active page
-                // Wait, captureImageSnip relies on S.pageObj which is the *current* page.
-                // If it's a multi-snip, they might be on different pages. So we can't reliably render them unless we switch pages.
-                // For now, just render a box with text if we can't capture it.
-                if (s.doc === S.cur && s.page === S.page) {
-                  const v = toViewRect(s.rect);
-                  const img = document.createElement("img");
-                  img.style.maxWidth = "100%"; img.style.maxHeight = "140px"; img.style.display = "block"; img.style.margin = "4px auto";
-                  img.src = await captureImageSnip(v, 1.2);
-                  container.appendChild(img);
-                } else {
-                  const div = document.createElement("div");
-                  div.style.padding = "8px"; div.style.background = "#fff"; div.style.border = "1px dashed #ccc";
-                  div.style.fontSize = "10px"; div.style.margin = "4px 0";
-                  div.textContent = `[Sub-Snip on ${s.doc} p.${s.page}: ${s.value}]`;
-                  container.appendChild(div);
-                }
-              } catch(e) {}
-            }
-          }
-        } catch (e) { console.error(e); }
-      } else {
-        $("cellSnipInfo").textContent = "";
-        $("btnGoto").disabled = true;
-        $("btnDeleteSnip").disabled = true;
-        $("snipDetails").style.display = "none";
-      }
-    });
+/* Excel on the web often never delivers selection events to the task pane.
+   Polling the active cell is the fallback, and Go to source reads that cell
+   again on click so a missed event cannot leave the button stuck. */
+let selectionReadBusy = false;
+let lastSelectionAddr = "";
+S.selectionHooks = { document: "not-registered", workbook: "not-registered", worksheet: "not-registered" };
+
+function selectionDebugOn() {
+  return /(?:^|[?&])debug=1(?:&|$)/.test(location.search);
+}
+
+function showSelectionDebug(text) {
+  const el = $("selectionDebug");
+  if (!el) return;
+  if (selectionDebugOn()) el.style.display = "block";
+  el.textContent = text;
+}
+
+function describeSelection(cell, error) {
+  const key = cell ? cellKeyFromIndexes(cell.sheet, cell.col, cell.row) : "";
+  const hooks = "events doc=" + S.selectionHooks.document
+    + " book=" + S.selectionHooks.workbook
+    + " sheet=" + S.selectionHooks.worksheet;
+  return formatSelectionDebug({
+    raw: cell && cell.raw,
+    key: key,
+    matchedKey: cell && cell.rec && (cell.rec.key || key),
+    registrySize: S.registry.size,
+    hooks: hooks,
+    error: error || (cell && cell.fallback) || ""
+  });
+}
+
+async function loadRangeCell(which) {
+  return Excel.run(async ctx => {
+    const rng = which === "active" ? ctx.workbook.getActiveCell() : ctx.workbook.getSelectedRange();
+    rng.load(["address", "rowIndex", "columnIndex", "worksheet/name"]);
+    await ctx.sync();
+    const sheet = rng.worksheet.name;
+    const col = rng.columnIndex;
+    const row = rng.rowIndex;
+    return {
+      sheet: sheet,
+      col: col,
+      row: row,
+      addr: cellAddress(col, row),
+      raw: String(rng.address || ""),
+      rec: lookupSnip(S.registry, sheet, col, row, rng.address)
+    };
+  });
+}
+
+async function readActiveCell() {
+  try {
+    return await loadRangeCell("active");
   } catch (e) {
-    console.error("onSelectionChanged", e);
+    const cell = await loadRangeCell("selected");
+    cell.fallback = "getActiveCell " + (e && e.message ? e.message : e);
+    return cell;
   }
 }
 
-function registerSelectionTracking() {
-  // Excel on the web often never fires Office.EventType.DocumentSelectionChanged.
-  // The Excel workbook and worksheet events do fire, including Name Box jumps.
+function applySelectionUi(cell) {
+  const matched = !!(cell && cell.rec);
+  const controls = selectionControls(S.registry.size, matched);
+  if ($("btnGoto")) $("btnGoto").disabled = !controls.gotoEnabled;
+  if ($("btnDeleteSnip")) $("btnDeleteSnip").disabled = !controls.deleteEnabled;
+  if (cell) {
+    S.selectedCell = {
+      sheet: matched ? (cell.rec.sheet || cell.sheet) : cell.sheet,
+      addr: matched ? (cell.rec.addr || cell.addr) : cell.addr
+    };
+    if ($("cellAddr")) $("cellAddr").textContent = cell.sheet + "!" + cell.addr;
+    if (matched) {
+      if ($("cellSnipInfo")) $("cellSnipInfo").textContent = cell.rec.mode + " · " + cell.rec.doc + " p." + cell.rec.page;
+      if ($("snipEditValue")) $("snipEditValue").value = cell.rec.value || "";
+      if ($("snipEditNote")) $("snipEditNote").value = cell.rec.note || "";
+    } else if ($("cellSnipInfo")) {
+      $("cellSnipInfo").textContent = "";
+      if ($("snipDetails")) $("snipDetails").style.display = "none";
+    }
+  }
+  showSelectionDebug(describeSelection(cell));
+  const addrKey = cell ? (cell.sheet + "!" + cell.addr) : "";
+  const changed = !!addrKey && addrKey !== lastSelectionAddr;
+  if (addrKey) lastSelectionAddr = addrKey;
+  return changed;
+}
+
+async function refreshSelectionUi(options) {
+  const force = options && options.force;
+  if (selectionReadBusy) {
+    if (!force) return null;
+    while (selectionReadBusy) await new Promise(resolve => setTimeout(resolve, 30));
+  }
+  selectionReadBusy = true;
+  try {
+    const cell = await readActiveCell();
+    const changed = applySelectionUi(cell);
+    if (options && options.jump && changed && cell.rec) await revealSource(cell.rec);
+    return cell;
+  } catch (e) {
+    console.error("refreshSelectionUi", e);
+    const controls = selectionControls(S.registry.size, false);
+    if ($("btnGoto")) $("btnGoto").disabled = !controls.gotoEnabled;
+    if ($("btnDeleteSnip")) $("btnDeleteSnip").disabled = !controls.deleteEnabled;
+    showSelectionDebug(describeSelection(null, e && e.message ? e.message : String(e)));
+    return null;
+  } finally {
+    selectionReadBusy = false;
+  }
+}
+
+function onSelectionChanged() {
+  return refreshSelectionUi({ jump: true });
+}
+
+function startSelectionPoll() {
+  if (S.selectionPoll) return;
+  const tick = () => {
+    if (document.visibilityState !== "visible") return;
+    refreshSelectionUi({ jump: true });
+  };
+  S.selectionPoll = setInterval(tick, 700);
+  document.addEventListener("visibilitychange", () => {
+    if (document.visibilityState === "visible") tick();
+  });
+}
+
+async function registerSelectionTracking() {
+  S.selectionHooks = { document: "not-registered", workbook: "not-registered", worksheet: "not-registered" };
   try {
     if (typeof Office !== "undefined" && Office.context && Office.context.document && Office.EventType) {
       Office.context.document.addHandlerAsync(
         Office.EventType.DocumentSelectionChanged,
-        function () { return onSelectionChanged(); }
+        function () { return onSelectionChanged(); },
+        function (result) {
+          const ok = result && result.status === Office.AsyncResultStatus.Succeeded;
+          S.selectionHooks.document = ok ? "ok" : ("fail " + (result && result.error && result.error.message || result && result.status || "unknown"));
+        }
       );
+      S.selectionHooks.document = "requested";
+    } else {
+      S.selectionHooks.document = "unavailable";
     }
-  } catch (e) { console.error("DocumentSelectionChanged", e); }
-  return Excel.run(async ctx => {
-    const notify = function () { return onSelectionChanged(); };
-    ctx.workbook.onSelectionChanged.add(notify);
-    ctx.workbook.worksheets.getActiveWorksheet().onSelectionChanged.add(notify);
-    await ctx.sync();
-  }).catch(e => console.error("Excel selection events", e));
+  } catch (e) {
+    S.selectionHooks.document = "fail " + (e && e.message ? e.message : e);
+    console.error("DocumentSelectionChanged", e);
+  }
+
+  try {
+    await Excel.run(async ctx => {
+      ctx.workbook.onSelectionChanged.add(function () { return onSelectionChanged(); });
+      await ctx.sync();
+    });
+    S.selectionHooks.workbook = "ok";
+  } catch (e) {
+    S.selectionHooks.workbook = "fail " + (e && e.message ? e.message : e);
+    console.error("workbook.onSelectionChanged", e);
+  }
+
+  try {
+    await Excel.run(async ctx => {
+      ctx.workbook.worksheets.getActiveWorksheet().onSelectionChanged.add(function () { return onSelectionChanged(); });
+      await ctx.sync();
+    });
+    S.selectionHooks.worksheet = "ok";
+  } catch (e) {
+    S.selectionHooks.worksheet = "fail " + (e && e.message ? e.message : e);
+    console.error("worksheet.onSelectionChanged", e);
+  }
 }
 
 async function deleteSnip(){
-  const c = S.selectedCell; if (!c) return;
-  const key = `${c.sheet}!${c.addr}`;
-  if (!S.registry.has(key)) return;
+  let cell;
+  try { cell = await readActiveCell(); }
+  catch (e) { status("Could not read the active cell: " + (e.message || e), "err"); return; }
+  applySelectionUi(cell);
+  if (!cell.rec) {
+    status("No snip on " + cell.sheet + "!" + cell.addr + ".", "err");
+    return;
+  }
+  const c = { sheet: cell.rec.sheet || cell.sheet, addr: cell.rec.addr || cell.addr };
+  const key = cell.rec.key || (c.sheet + "!" + c.addr);
   S.registry.delete(key);
   persistSessionSnips();
   $("cellSnipInfo").textContent = "";
-  $("btnGoto").disabled = true;
-  $("btnDeleteSnip").disabled = true;
+  applySelectionUi(Object.assign({}, cell, { rec: null }));
   try {
     await Excel.run(async ctx => {
       const ws = ctx.workbook.worksheets.getItem(c.sheet);
@@ -1958,8 +2053,22 @@ async function deleteSnip(){
 
 async function gotoSource(){
   try {
-    const c = S.selectedCell; if (!c) return;
-    const rec = S.registry.get(`${c.sheet}!${c.addr}`); if (!rec) return;
+    const cell = await readActiveCell();
+    applySelectionUi(cell);
+    if (!cell.rec) {
+      status("No snip on " + cell.sheet + "!" + cell.addr + ".", "err");
+      return;
+    }
+    await revealSource(cell.rec);
+  } catch (e) {
+    status("Could not read the active cell: " + (e.message || e), "err");
+  }
+}
+
+async function revealSource(rec){
+  try {
+    S.selectedCell = { sheet: rec.sheet, addr: rec.addr };
+    if (!rec) return;
     if (!S.docs.has(rec.doc)){
       status(`Document "${rec.doc}" is not loaded — open it with + PDF.`, "err"); return;
     }
@@ -3242,6 +3351,11 @@ async function initCellSnip(){
     wire();
     status("Ready — open a PDF, select a cell, then drag a box.", "ok");
     
+    if (selectionDebugOn()) {
+      const dbg = $("selectionDebug");
+      if (dbg) dbg.style.display = "block";
+    }
+    startSelectionPoll();
     try { await registerSelectionTracking(); } catch(e) { console.error("selection tracking", e); }
     
     try { await loadRegistry(); } catch(e) { console.error("loadRegistry error", e); }

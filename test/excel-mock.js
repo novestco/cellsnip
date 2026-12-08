@@ -131,6 +131,7 @@
       return Promise.resolve(callback({
         workbook: {
           getSelectedRange: selectionRange,
+          getActiveCell: selectionRange,
           onSelectionChanged: { add: function () {} },
           comments: { add: function () {} },
           worksheets: {
