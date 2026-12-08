@@ -10,6 +10,8 @@
 <script src="https://appsforoffice.microsoft.com/lib/1/hosted/office.js"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/tesseract.js/5.1.0/tesseract.min.js"></script>
+<script src="cellsnip-core.js"></script>
+<script src="cellsnip-license.js"></script>
 <style>
   :root{
     --ink:#1b2a3a;          /* chrome */
@@ -91,6 +93,15 @@
   .doc-status-btn{cursor:pointer; font-size:12px; padding:0 2px;}
   .doc-status-btn:hover{transform:scale(1.2);}
   .kbd{display:inline-block; font-size:9px; background:#3a5068; border:1px solid #4a6078; border-radius:2px; padding:0 3px; margin-left:3px; color:#b9c6d2; font-family:Consolas,monospace;}
+  #moreTools{margin-top:4px; color:#b9c6d2}
+  .pro-locked{box-shadow:inset 3px 0 0 #e6b34a}
+  .pro-locked::after{content:" 🔒"; font-size:10px}
+  #btnPro{color:#e6b34a; border-color:#e6b34a}
+  #moreTools > summary{cursor:pointer; font-size:11px; color:#b9c6d2; list-style:none}
+  #moreTools > summary::-webkit-details-marker{display:none}
+  #moreTools .row{margin-top:4px; flex-wrap:wrap}
+  #moreTools button, #moreTools label.small{flex:0 0 auto}
+  #hint{font-size:11px; color:#b9c6d2; margin-top:2px}
 </style>
 </head>
 <body>
@@ -98,6 +109,7 @@
 <div id="chrome">
   <div class="row" style="flex-wrap:nowrap; gap:6px; align-items:center;">
     <span id="brand" style="flex-shrink:0;">Cell<b>Snip</b></span>
+    <button type="button" id="btnPro" class="small" title="CellSnip Pro">Pro</button>
     <label for="fileInput" id="btnOpen" title="Add PDF document" style="background:#0284c7; color:white; border:none; font-weight:bold; padding:4px 8px; font-size:11px; border-radius:3px; flex-shrink:0; cursor:pointer; display:inline-block;">+ PDF</label>
     <select id="docSelect" title="Loaded documents" style="flex:1; min-width:80px;"><option value="">— no document —</option></select>
     <input type="file" id="fileInput" accept=".pdf,application/pdf" multiple style="display:none">
@@ -115,26 +127,10 @@
   <div class="row" id="modes">
     <button class="mode active" data-mode="text"  title="Drag a box: extracted text goes into the selected cell">Text<span class="kbd">1</span></button>
     <button class="mode" data-mode="sum"   title="Drag a box: all numbers inside are summed into the selected cell">Sum<span class="kbd">2</span></button>
-    <button class="mode" data-mode="table" title="Drag a box: text is split into rows/columns starting at the selected cell (beta)">Table<span class="kbd">3</span></button>
-    <button class="mode" data-mode="image" title="Drag a box: capture region as an image and insert into Excel">Img<span class="kbd">4</span></button>
-    <button class="mode" data-mode="template" title="Drag a box: define a field for a Form Extraction Template">Form Template</button>
-    <button class="mode" data-mode="table_template" title="Drag a box: define columns for a Table Match Template">Table Template</button>
-    <button class="mode" data-mode="tieout" title="Drag a box: marks the selected cell as tied-out (✓) against this source">✓<span class="kbd">5</span></button>
-    <button class="mode" data-mode="variance" title="Drag a box: marks the selected cell as a variance (Δ) with a note">Δ<span class="kbd">6</span></button>
-    <select id="selTickmark" style="width:50px; border:1px solid #ccc; background:white; margin-left:4px;">
-      <option value="GL">GL</option><option value="TB">TB</option><option value="PY">PY</option>
-      <option value="BS">BS</option><option value="JE">JE</option><option value="SUB">SUB</option>
-    </select>
-    <button class="mode" data-mode="tickmark" title="Drag a box: insert a custom tickmark">TM</button>
+    <button class="mode" data-mode="table" title="Drag a box: text is split into rows and columns starting at the selected cell">Table<span class="kbd">3</span></button>
+    <button class="mode" data-mode="tieout" title="Mark the selected cell as tied to this source without overwriting it">Tie ✓<span class="kbd">5</span></button>
   </div>
-  <div class="row" style="gap:4px; align-items:center;">
-    <label style="font-size:11px; color:#b9c6d2;">Period:</label>
-    <select id="selPeriod" style="font-size:11px; width:90px;">
-      <option value="">— none —</option>
-    </select>
-    <span style="flex:1"></span>
-    <button id="btnSnipDashboard" class="small" title="Show snip coverage dashboard">📊 Dashboard</button>
-  </div>
+  <div id="hint">Select a cell in Excel, then drag a box on the PDF. The value lands in the cell and stays linked to this spot.</div>
   <div class="row" id="templateOptions" style="display:none; background:#e0f2fe; padding:4px; border-radius:4px; margin-top:4px;">
     <span style="font-size:11px; font-weight:bold;">Template Builder</span>
     <span id="lblTemplateFields" style="font-size:11px; margin-left:8px;">0 fields</span>
@@ -143,15 +139,37 @@
     <button id="btnClearTemplate" class="small">Clear</button>
   </div>
   <div class="row">
-    <label class="chk"><input type="checkbox" id="chkOCR"> OCR fallback (scanned docs)</label>
+    <label class="chk"><input type="checkbox" id="chkOCR"> OCR for scans</label>
     <span style="flex:1"></span>
-    <label for="bulkRollInput" id="btnBulkRoll" class="small" title="Batch replace multiple documents for the new month" style="display:inline-block; cursor:pointer;">Bulk Rollforward</label>
-    <button id="btnTableMatch" class="small" title="Match selected Excel cells against a Table Template" style="background:#2e6da4; color:white;">Table Match</button>
-    <button id="btnExtractForms" class="small" title="Apply a Form Template across multiple documents">Extract Forms</button>
-    <button id="btnAutoMatch" class="small" title="Auto-reconcile selected Excel values against the loaded documents">Auto Match</button>
-    <button id="btnOverview" class="small" title="Create a 'Reconciliation Backup' worksheet documenting every snip">Export backup</button>
-    <button id="btnBatchTieout" class="small" title="Auto tie-out selected cells against all documents">Batch ✓</button>
+    <button id="btnOverview" class="small" title="Create a worksheet documenting every snip">Export backup</button>
   </div>
+  <details id="moreTools">
+    <summary>More tools</summary>
+    <div class="row" id="moreModes">
+      <button class="mode" data-mode="image" title="Drag a box: capture the region as an image">Image</button>
+      <button class="mode" data-mode="variance" title="Mark the selected cell as an exception">Exception Δ</button>
+      <select id="selTickmark" style="width:54px; border:1px solid #ccc; background:white;" title="Tickmark">
+        <option value="GL">GL</option><option value="TB">TB</option><option value="PY">PY</option>
+        <option value="BS">BS</option><option value="JE">JE</option><option value="SUB">SUB</option>
+      </select>
+      <button class="mode" data-mode="tickmark" title="Insert the selected tickmark">Tickmark</button>
+      <button class="mode" data-mode="template" data-pro-feature="formTemplate" title="Draw fields for a form template">Form template</button>
+      <button class="mode" data-mode="table_template" data-pro-feature="tableTemplate" title="Draw columns for a table template">Table template</button>
+    </div>
+    <div class="row" style="gap:4px; align-items:center;">
+      <label style="font-size:11px; color:#b9c6d2;">Period:</label>
+      <select id="selPeriod" style="font-size:11px; width:90px;">
+        <option value="">— none —</option>
+      </select>
+      <button type="button" id="btnAiExtract" class="small" data-pro-feature="aiExtract" title="AI extraction on CellSnip Pro">AI extract</button>
+      <button id="btnSnipDashboard" class="small" data-pro-feature="dashboard" title="Show snip coverage dashboard">Dashboard</button>
+      <label for="bulkRollInput" id="btnBulkRoll" class="small" data-pro-feature="rollforward" title="Batch replace documents" style="display:inline-block; cursor:pointer;">Rollforward</label>
+      <button id="btnTableMatch" class="small" data-pro-feature="tableMatch" title="Match Excel keys against a table template">Table match</button>
+      <button id="btnExtractForms" class="small" data-pro-feature="extractForms" title="Apply a form template">Extract forms</button>
+      <button id="btnAutoMatch" class="small" data-pro-feature="autoMatch" title="Search loaded PDFs for the selected values">Auto match</button>
+      <button id="btnBatchTieout" class="small" data-pro-feature="batchTieout" title="Tie out selected numbers found in the PDFs">Batch tie</button>
+    </div>
+  </details>
   <div class="row" style="background:#f4f4f4; padding: 4px; border-radius: 4px; margin-top: 4px; gap: 4px; align-items:center;">
     <input type="text" id="inpSearch" placeholder="Smart Search..." style="flex:1; border: 1px solid #ccc; padding: 2px 6px;">
     <button id="btnSearch" class="small">Search</button>
@@ -175,11 +193,11 @@
   </div>
   <div id="viewerWrap">
     <div id="emptyState">
-      <div class="big" style="margin-bottom:8px;">No document loaded</div>
+      <div class="big" style="margin-bottom:8px;">Open a PDF, then drag a box</div>
       <div style="margin:12px 0;">
         <label for="fileInput" id="btnEmptyOpen" style="background:#0284c7; color:white; border:none; padding:8px 16px; border-radius:4px; font-weight:bold; font-size:12px; cursor:pointer; display:inline-block;">📁 Choose PDF File(s)</label>
       </div>
-      <p style="font-size:11px; color:#666; margin-top:8px;">Or drag & drop any PDF file directly into this window.</p>
+      <p style="font-size:11px; color:#666; margin-top:8px;">Or drop a PDF here. Scanned pages need <b>OCR for scans</b>. <b>Go to source</b> jumps back to the box you snipped.</p>
     </div>
     <div id="pageBox" style="display:none">
       <canvas id="pdfCanvas"></canvas>
@@ -282,6 +300,20 @@
   <div id="dashboardContent" style="font-size:12px;"></div>
 </div>
 
+<div id="upgradeModal" style="display:none; position:absolute; top:48px; left:12px; right:12px; background:#fff; color:#1b2a3a; border:1px solid #d8d3c8; box-shadow:0 8px 24px rgba(27,42,58,.25); padding:14px; z-index:1001; border-radius:8px;">
+  <div style="font-weight:700; font-size:14px; margin-bottom:6px;">CellSnip Pro</div>
+  <div id="upgradeLead" style="font-size:12px; margin-bottom:8px;">CellSnip Pro is the firm tier.</div>
+  <p style="font-size:12px; margin-bottom:10px;">Pro is planned at <b>$30 per user each month</b>. It adds AI extraction, team review sign-off, and firm workflows. Checkout is not open yet.</p>
+  <p style="font-size:12px; margin-bottom:10px;"><a id="upgradeLink" href="https://novestco.github.io/cellsnip/#pro">See what Pro includes</a></p>
+  <label style="font-size:11px; display:block; margin-bottom:4px;">License key</label>
+  <input id="licenseKeyInput" type="text" autocomplete="off" placeholder="Paste a key from the license server" style="width:100%; padding:6px; border:1px solid #ccc; border-radius:4px; margin-bottom:8px; box-sizing:border-box;">
+  <div id="upgradeStatus" style="font-size:11px; min-height:16px; margin-bottom:8px; color:#7d8b99;"></div>
+  <div style="display:flex; justify-content:flex-end; gap:6px;">
+    <button type="button" id="btnCloseUpgrade" class="small">Not now</button>
+    <button type="button" id="btnActivateLicense" class="small">Activate</button>
+  </div>
+</div>
+
 <script>
 /* =========================================================================
    CellSnip — DataSnipper-style snipping for Excel
@@ -310,7 +342,8 @@ const S = {
   period: ""
 };
 
-
+/* Replaced inside wire() once the task pane is up. addDoc calls this after a PDF loads. */
+let autoDetectTemplate = async function () { return null; };
 
 const $ = id => document.getElementById(id);
 const status = (msg, cls) => { const s=$("status"); s.textContent=msg||""; s.className=cls||""; };
@@ -419,14 +452,16 @@ async function loadDocsFromWorkbook() {
 async function addDoc(name, bytes, persist=true, folder=""){
   try{
     const uint8 = (bytes instanceof Uint8Array) ? bytes : new Uint8Array(bytes);
+    // pdf.js transfers the buffer into its worker, which detaches the original.
+    const stored = uint8.slice(0);
     let pdf;
     try {
-      pdf = await pdfjsLib.getDocument({data: uint8}).promise;
+      pdf = await pdfjsLib.getDocument({data: stored.slice(0)}).promise;
     } catch(err) {
       console.warn("Worker load failed, trying in-thread parser:", err);
-      pdf = await pdfjsLib.getDocument({data: uint8, disableWorker: true}).promise;
+      pdf = await pdfjsLib.getDocument({data: stored.slice(0), disableWorker: true}).promise;
     }
-    S.docs.set(name, {bytes: uint8.buffer, pdf, folder});
+    S.docs.set(name, {bytes: stored.buffer, pdf, folder});
     if (persist) {
       saveAllDocsToWorkbook().catch(e => console.error("Save to workbook failed:", e));
       await switchDoc(name);
@@ -553,19 +588,18 @@ function refreshDocSelect(){
         btnStatus.className = "doc-status-btn";
         btnStatus.textContent = st === "reviewed" ? "✅" : st === "issue" ? "❌" : "⏳";
         btnStatus.title = "Cycle status: Pending → Reviewed → Issue";
-        btnStatus.onclick = (e) => {
-          e.stopPropagation();
+        bindPro(btnStatus, "reviewSignoff", () => {
           const d = S.docs.get(name);
           const cycle = { pending: "reviewed", reviewed: "issue", issue: "pending" };
           d.reviewStatus = cycle[d.reviewStatus || "pending"];
           saveAllDocsToWorkbook();
           refreshDocSelect();
-        };
+        });
         
         const btnRoll = document.createElement("span");
         btnRoll.textContent = "🔄"; btnRoll.title = "Rollforward (Replace with new PDF)";
         btnRoll.style.cursor = "pointer";
-        btnRoll.onclick = (e) => { e.stopPropagation(); startRollforward(name); };
+        bindPro(btnRoll, "rollforward", () => startRollforward(name));
         
         const btnDelete = document.createElement("span");
         btnDelete.textContent = "🗑️"; btnDelete.title = "Delete Document";
@@ -950,16 +984,6 @@ function toViewRect(pdfRect){
 /* Keep only items whose center falls inside pdfRect, sorted top-to-bottom
    (PDF y is bottom-up) then left-to-right. Shared by the PDF text layer and
    the OCR word fallback so both produce identically-shaped item lists. */
-function filterItemsInRect(items, pdfRect){
-  const out = [];
-  for (const it of items){
-    const cx = it.x + it.w/2, cy = it.y + it.h/2;
-    if (cx >= pdfRect[0] && cx <= pdfRect[2] && cy >= pdfRect[1] && cy <= pdfRect[3])
-      out.push(it);
-  }
-  out.sort((a,b)=> (b.y - a.y) || (a.x - b.x));
-  return out;
-}
 
 async function extractItems(pdfRect, pageObj = S.pageObj){
   // returns text items inside pdfRect: [{str,x,y,w,h}]
@@ -1054,35 +1078,41 @@ async function ocrPageItems(pageObj) {
   }).filter(i => i.str);
 }
 
-/* Cache ocrPageItems (and the plain text layer, when present) per
-   document+page. Automatically triggers OCR on scanned/image pages (fewer than 15 text items)
-   or when OCR fallback is checked. */
+/* A short invoice is still a real text layer. Only nearly empty pages
+   (scans, or a scan with a watermark) should be sent to OCR. Never concatenate
+   the text layer with OCR of the same glyphs — that doubles every snip. */
+function textLayerIsUsable(items) {
+  const chars = items.reduce((n, it) => n + String(it.str || "").replace(/\s/g, "").length, 0);
+  return items.length >= 4 && chars >= 24;
+}
+
 async function getCachedPageItems(doc, pageObj, pageNum){
   doc._pageItemsCache = doc._pageItemsCache || {};
-  if (doc._pageItemsCache[pageNum]) return doc._pageItemsCache[pageNum];
+  doc._pageOcrMode = doc._pageOcrMode || {};
+  const forceOcr = Boolean($("chkOCR") && $("chkOCR").checked);
+  if (doc._pageItemsCache[pageNum] && doc._pageOcrMode[pageNum] === forceOcr) {
+    return doc._pageItemsCache[pageNum];
+  }
 
   const promise = (async () => {
     const tc = await pageObj.getTextContent();
     const textItems = mapTextItems(tc);
-    
-    // If the page has a full text layer (>= 15 items), use it directly unless OCR box is checked
-    if (textItems.length >= 15 && !($("chkOCR") && $("chkOCR").checked)) {
+    if (textLayerIsUsable(textItems) && !forceOcr) {
       return { items: textItems, isOcr: false };
     }
-    
-    // Page has few/no text items (scanned image page) or OCR is requested
+
     try {
       const ocrItems = await ocrPageItems(pageObj);
-      if (ocrItems.length > 0) {
-        // Merge text layer items and OCR items so no text is lost
-        const combined = [...textItems, ...ocrItems];
-        return { items: combined, isOcr: true };
-      }
-    } catch(e) { console.error("Page OCR failed", e); }
+      if (ocrItems.length > 0) return { items: ocrItems, isOcr: true };
+    } catch(e) {
+      console.error("Page OCR failed", e);
+      status("OCR failed: " + (e && e.message ? e.message : e), "err");
+    }
 
     return { items: textItems, isOcr: false };
   })();
 
+  doc._pageOcrMode[pageNum] = forceOcr;
   doc._pageItemsCache[pageNum] = promise;
   return promise;
 }
@@ -1094,61 +1124,19 @@ async function getCachedPageItems(doc, pageObj, pageNum){
    already phrase-sized ("Application Date:"), so only the OCR path needs
    merging. */
 async function getPageAnchorItems(doc, pageObj, pageNum){
-  const { items, isOcr } = await getCachedPageItems(doc, pageObj, pageNum);
-  return isOcr ? mergeAdjacentWords(items) : items;
+  const { items } = await getCachedPageItems(doc, pageObj, pageNum);
+  return mergeAdjacentWords(items);
 }
 
 /* text items -> single string (joins rows with newline) */
-function itemsToText(items){
-  if (!items.length) return "";
-  const rows = groupRows(items);
-  return rows.map(r => r.map(i=>i.str).join(" ").replace(/\s+/g," ").trim()).join("\n");
-}
 
 /* group items into visual rows by y proximity */
-function groupRows(items){
-  const rows = [];
-  const medH = median(items.map(i=>i.h)) || 6;
-  const tol = Math.max(6.5, medH * 0.85);
-  for (const it of items){
-    const row = rows.find(r => Math.abs(r.y - it.y) <= tol);
-    if (row){ row.items.push(it); row.y = (row.y + it.y)/2; }
-    else rows.push({y: it.y, items:[it]});
-  }
-  rows.sort((a,b)=> b.y - a.y);
-  return rows.map(r => r.items.sort((a,b)=>a.x-b.x));
-}
-const median = a => { if(!a.length) return 0; const s=[...a].sort((x,y)=>x-y); return s[Math.floor(s.length/2)]; };
 
 /* Merge OCR word boxes that sit close together on the same row into a
    single phrase-like item, so a label like "Application Date" reads as one
    anchor instead of two ambiguous single-word ones. Stops merging once a
    gap is wider than typical inter-word spacing (i.e. it's actually the
    start of a separate label/value in the next column). */
-function mergeAdjacentWords(items){
-  if (!items.length) return items;
-  const rows = groupRows(items);
-  const merged = [];
-  for (const row of rows){
-    let cur = null;
-    for (const it of row){
-      if (cur){
-        const gap = it.x - (cur.x + cur.w);
-        const gapLimit = Math.max(cur.h, it.h) * 0.6;
-        if (gap <= gapLimit && (cur.str.length + it.str.length) < 60){
-          cur.str += " " + it.str;
-          cur.w = (it.x + it.w) - cur.x;
-          cur.h = Math.max(cur.h, it.h);
-          continue;
-        }
-      }
-      if (cur) merged.push(cur);
-      cur = { str: it.str, x: it.x, y: it.y, w: it.w, h: it.h };
-    }
-    if (cur) merged.push(cur);
-  }
-  return merged;
-}
 
 /* ---------------- anchor-based template fields ----------------
    A template field is drawn once as an absolute box, but that box only
@@ -1158,58 +1146,11 @@ function mergeAdjacentWords(items){
    raw coordinates we anchor each field to its nearby label and re-find
    that label on every document, recomputing the box from wherever the
    label actually landed. */
-function normalizeAnchorText(s){
-  return String(s || "").toLowerCase().replace(/[\s\xA0]+/g, " ").trim();
-}
 
-function mapTextItems(tc){
-  return tc.items.filter(it => it.str && it.str.trim()).map(it => ({
-    str: it.str.trim(),
-    x: it.transform[4],
-    y: it.transform[5],
-    w: it.width || 40,
-    h: it.height || Math.abs(it.transform[3]) || 10
-  }));
-}
 
 /* Find the nearest label to a drawn field box: a same-row item ending at/
    before the box's left edge (typical "Label: ____" form), or an item
    directly above (typical table column header). */
-function findAnchorForRect(items, rect){
-  const [x1, y1, x2, y2] = rect;
-  const boxH = Math.max(y2 - y1, 1);
-  const boxW = Math.max(x2 - x1, 1);
-
-  let bestLeft = null, bestLeftDist = Infinity;
-  let bestTop = null, bestTopDist = Infinity;
-
-  for (const it of items){
-    const iy1 = it.y, iy2 = it.y + it.h;
-    const ix2 = it.x + it.w;
-
-    // same row, ends at/before the box's left edge
-    const vOverlap = Math.min(iy2, y2) - Math.max(iy1, y1);
-    if (ix2 <= x1 + 3 && vOverlap > -boxH * 0.5){
-      const dist = x1 - ix2;
-      if (dist > -5 && dist < bestLeftDist){ bestLeftDist = dist; bestLeft = it; }
-    }
-
-    // directly above (PDF y-axis points up), overlapping horizontally
-    const hOverlap = Math.min(ix2, x2) - Math.max(it.x, x1);
-    if (it.y >= y2 - 3 && hOverlap > -boxW * 0.3){
-      const dist = it.y - y2;
-      if (dist > -5 && dist < bestTopDist){ bestTopDist = dist; bestTop = it; }
-    }
-  }
-
-  if (bestLeft && bestLeftDist < 160){
-    return { text: bestLeft.str.trim(), side: "left", basisX: bestLeft.x + bestLeft.w, basisY: bestLeft.y };
-  }
-  if (bestTop && bestTopDist < 60){
-    return { text: bestTop.str.trim(), side: "top", basisX: bestTop.x, basisY: bestTop.y };
-  }
-  return null;
-}
 
 /* Re-locate a template field on a document by searching for its anchor text
    (checking the recorded page first, then every other page, so a form that
@@ -1218,19 +1159,19 @@ function findAnchorForRect(items, rect){
    if no anchor is recorded (legacy templates) or the anchor text can't be
    found on this document at all. */
 async function resolveFieldRect(doc, field){
-  const fallback = { rect: field.rect, page: field.page || 1, confidence: "position" };
+  const fallback = {
+    rect: field.rect || null,
+    page: field.page || 1,
+    confidence: (field.anchor && field.anchor.text) ? "anchor-not-found" : "position",
+    inlineValue: null
+  };
   if (!field.anchor || !field.anchor.text) return fallback;
-
-  const normTarget = normalizeAnchorText(field.anchor.text);
-  if (!normTarget) return fallback;
 
   const preferredPage = field.page || 1;
   const pages = [preferredPage];
   for (let p = 1; p <= doc.pdf.numPages; p++) if (p !== preferredPage) pages.push(p);
 
-  // OCR-ing every page of a large scanned document while hunting for a
-  // missing anchor would be very slow; cap how many un-cached OCR passes
-  // one field resolution is allowed to trigger.
+  // Cap uncached OCR passes so a missing label cannot OCR an entire drawing set.
   let ocrBudget = 8;
 
   for (const p of pages){
@@ -1240,11 +1181,11 @@ async function resolveFieldRect(doc, field){
       const tc = await pageObj.getTextContent();
       const textItems = mapTextItems(tc);
       if (textItems.length){
-        items = textItems; // real text layer, no OCR needed
+        items = mergeAdjacentWords(textItems);
       } else {
         const hasCachedOcr = !!(doc._pageItemsCache && doc._pageItemsCache[p]);
         if (!hasCachedOcr && ocrBudget <= 0){
-          items = textItems; // out of OCR budget, skip un-OCR'd pages
+          items = textItems;
         } else {
           if (!hasCachedOcr) ocrBudget--;
           items = await getPageAnchorItems(doc, pageObj, p);
@@ -1252,78 +1193,23 @@ async function resolveFieldRect(doc, field){
       }
     } catch(e) { continue; }
 
-    let best = null, bestScore = -1;
-    for (const it of items){
-      const normStr = normalizeAnchorText(it.str);
-      if (!normStr) continue;
-      let score = -1;
-      if (normStr === normTarget) score = 100;
-      else if (normStr.includes(normTarget) || normTarget.includes(normStr)) score = 50 - Math.abs(normStr.length - normTarget.length);
-      if (score > bestScore){ bestScore = score; best = it; }
-    }
-
-    if (best && bestScore >= 50){
-      const basisX = field.anchor.side === "left" ? best.x + best.w : best.x;
-      const basisY = best.y;
-      const [dx1, dy1, dx2, dy2] = field.anchor.offset;
-      return {
-        rect: [basisX + dx1, basisY + dy1, basisX + dx2, basisY + dy2],
-        page: p,
-        confidence: bestScore === 100 ? "anchor" : "anchor-fuzzy"
-      };
-    }
+    const hit = bestAnchorHit(items, field.anchor);
+    if (!hit) continue;
+    const confidence = hit.inlineValue ? "anchor-inline" : (hit.score >= 100 ? "anchor" : "anchor-fuzzy");
+    return {
+      rect: rectFromAnchorHit(hit, field.anchor),
+      page: p,
+      confidence,
+      inlineValue: hit.inlineValue || null
+    };
   }
-  return { rect: fallback.rect, page: fallback.page, confidence: "anchor-not-found" };
+  return fallback;
 }
 
-/* ---------------- number parsing ---------------- */
-const NUM_RE = /\(?-?\$?\s?\d{1,3}(?:,\d{3})*(?:\.\d+)?\)?|\(?-?\$?\s?\d+(?:\.\d+)?\)?/g;
-function parseNumbers(text){
-  const out = [];
-  for (const m of (text.match(NUM_RE) || [])){
-    let t = m.trim(); if (!/\d/.test(t)) continue;
-    const neg = /^\(.*\)$/.test(t) || t.includes("-");
-    t = t.replace(/[($,)\s-]/g, "");
-    const v = parseFloat(t);
-    if (!isNaN(v)) out.push(neg ? -v : v);
-  }
-  return out;
-}
+/* Number parsing, row grouping, anchors, and G703 columns live in cellsnip-core.js */
 /* if the snip is exactly one number, write it as a number */
-function coerce(text){
-  const t = text.replace(/\n/g," ").trim();
-  const nums = t.match(NUM_RE) || [];
-  if (nums.length === 1 && nums[0].replace(/\s/g,"") === t.replace(/\s/g,"")){
-    const v = parseNumbers(t);
-    if (v.length === 1) return v[0];
-  }
-  return t;
-}
 
 /* ---------------- table snip (beta): rows by y, columns by x clustering --- */
-function itemsToTable(items){
-  const rows = groupRows(items);
-  if (!rows.length) return [[]];
-  // cluster x-start positions into column anchors
-  const xs = items.map(i=>i.x).sort((a,b)=>a-b);
-  const gap = Math.max(10, median(items.map(i=>i.h)) * 1.4);
-  const cols = [];
-  for (const x of xs){
-    const c = cols.find(c => Math.abs(c - x) <= gap);
-    if (c === undefined) cols.push(x);
-  }
-  cols.sort((a,b)=>a-b);
-  const table = rows.map(r=>{
-    const cells = new Array(cols.length).fill("");
-    for (const it of r){
-      let ci = 0, best = Infinity;
-      cols.forEach((c,i)=>{ const d = Math.abs(c - it.x); if (d < best){best = d; ci = i;} });
-      cells[ci] = cells[ci] ? cells[ci] + " " + it.str : it.str;
-    }
-    return cells.map(v => { const c = coerce(v); return c === "" ? "" : c; });
-  });
-  return table;
-}
 
 /* ---------------- main snip handler ---------------- */
 const FILL = { text:"#EBF5FF", sum:"#FEF9C3", table:"#F3E8FF", image:"#FFEDD5", tieout:"#DCFCE7", variance:"#FEE2E2", tickmark:"#F3F4F6" };
@@ -1374,7 +1260,7 @@ async function handleSnip(rect, shiftKey=false){
   } else if (mode === "tickmark"){
     value = $("selTickmark").value;
   } else if (mode === "text"){
-    if (!raw){ status("No text found in selection (enable OCR for scanned docs).", "err"); return; }
+    if (!raw){ status("No text in that box. For a scanned page, turn on OCR for scans and try again.", "err"); return; }
     value = coerce(raw);
   } else if (mode === "image"){
     value = await captureImageSnip(rect);
@@ -1392,7 +1278,11 @@ async function handleSnip(rect, shiftKey=false){
         if (pageItems && pageItems.length) {
           items = filterItemsInRect(pageItems, pdfRect);
         }
-      } catch(e) { console.error("OCR table error", e); }
+      } catch(e) {
+        console.error("OCR table error", e);
+        status("Table OCR failed: " + (e && e.message ? e.message : e), "err");
+        return;
+      }
     }
     if (!items || !items.length){ status("No text items found in table selection box.", "err"); return; }
     value = itemsToTable(items);
@@ -1423,14 +1313,12 @@ async function handleSnip(rect, shiftKey=false){
     } catch(_) {}
     if (resolvedMode === "tieout") {
       value = "✓";
-      note = comparisonNote || "";
+      note = comparisonNote || "Tied to source";
     } else {
       value = "Δ";
-      const userNote = prompt("Variance explanation:", comparisonNote) || "";
-      note = userNote;
+      note = comparisonNote || "Exception";
     }
     await writeSnip(resolvedMode, value, raw, pdfRect, note, shiftKey);
-    drawHighlight(pdfRect, resolvedMode, "");
     return;
   }
   
@@ -1724,10 +1612,11 @@ async function writeSnip(mode, value, raw, pdfRect, note, shiftKey=false){
     } else {
       const targetRng = rng.getCell(0, 0);
       if (isMulti) {
-        let oldForm = targetRng.formulas[0][0];
-        if (!oldForm.toString().startsWith("=")) oldForm = "=" + (Number(oldForm) || 0);
-        targetRng.formulas = [[oldForm + " + " + value]];
-        value = targetRng.formulas[0][0]; // track the formula in registry
+        let oldForm = (rng.formulas && rng.formulas[0] && rng.formulas[0][0]) || "";
+        if (!String(oldForm).startsWith("=")) oldForm = "=" + (Number(oldForm) || 0);
+        const formula = oldForm + " + " + value;
+        targetRng.formulas = [[formula]];
+        value = formula;
       } else {
         targetRng.values = [[value]];
       }
@@ -1792,6 +1681,7 @@ async function writeSnip(mode, value, raw, pdfRect, note, shiftKey=false){
       rng.worksheet.getRangeByIndexes(rng.rowIndex+1, rng.columnIndex, 1, 1).select();
     }
     await ctx.sync();
+    try { drawHighlight(pdfRect, mode, key); } catch (e) { console.error("highlight", e); }
     status(`${mode} snip → ${key}` + (mode==="sum" ? ` = ${value}` : ""), "ok");
   });
 }
@@ -1884,25 +1774,26 @@ function initDefaultTemplates() {
   if (!S.templates.has("G703 Schedule of Values")) {
     S.templates.set("G703 Schedule of Values", {
       category: "Standard Templates",
-      keywords: ["schedule of values", "application for payment", "continuation sheet", "g703", "g-703", "cost code"],
+      keywords: ["schedule of values", "continuation sheet", "g703", "g-703"],
       isTable: true,
+      placeholder: true,
       fields: [
-        { fieldName: "Row Key", rect: [5, 0, 90, 999], page: 1 },
-        { fieldName: "Work Completed This Period", rect: [320, 0, 450, 999], page: 1 },
-        { fieldName: "Materials Stored This Period", rect: [450, 0, 550, 999], page: 1 },
-        { fieldName: "Retainage Current Period", rect: [650, 0, 800, 999], page: 1 }
+        { fieldName: "Row Key", rect: [36, 0, 90, 9999], page: 1 },
+        { fieldName: "Work Completed This Period", rect: [300, 0, 420, 9999], page: 1 }
       ]
     });
   }
   if (!S.templates.has("Standard Pay App Form")) {
+    const off = [6, -8, 200, 16];
     S.templates.set("Standard Pay App Form", {
       category: "Standard Templates",
-      keywords: ["application no", "application date", "period through"],
+      keywords: ["application no", "application date", "period to", "period through", "certificate for payment", "current payment due"],
       isTable: false,
       fields: [
-        { fieldName: "Application No", anchor: { text: "Application No", side: "right", offset: [10, -2, 60, 12] } },
-        { fieldName: "Application Date", anchor: { text: "Application Date", side: "right", offset: [10, -2, 70, 12] } },
-        { fieldName: "Period Through", anchor: { text: "Period Through", side: "right", offset: [10, -2, 70, 12] } }
+        { fieldName: "Application No", anchor: { text: "Application No", alternates: ["Application Number"], side: "right", offset: off } },
+        { fieldName: "Application Date", anchor: { text: "Application Date", side: "right", offset: off } },
+        { fieldName: "Period Through", anchor: { text: "Period Through", alternates: ["Period To", "Period Ending"], side: "right", offset: off } },
+        { fieldName: "Current Payment Due", anchor: { text: "Current Payment Due", alternates: ["Current Payment"], side: "right", offset: off } }
       ]
     });
   }
@@ -1926,8 +1817,10 @@ async function onSelectionChanged(){
         $("btnDeleteSnip").disabled = false;
         $("snipEditValue").value = rec.value || "";
         $("snipEditNote").value = rec.note || "";
-        // Automatically pull up the document when the cell is clicked
-        gotoSource().then(async () => {
+        // Pull the source document up before returning, so the highlight and
+        // status are in place when the selection change finishes.
+        try {
+          await gotoSource();
           $("snipDetails").style.display = "block";
           const container = $("snipPreviewImgContainer");
           container.innerHTML = ""; // clear
@@ -1956,7 +1849,7 @@ async function onSelectionChanged(){
               } catch(e) {}
             }
           }
-        }).catch(e => console.error(e));
+        } catch (e) { console.error(e); }
       } else {
         $("cellSnipInfo").textContent = "";
         $("btnGoto").disabled = true;
@@ -2094,6 +1987,52 @@ async function exportOverview(){
   status("Snip Overview sheet created.", "ok");
 }
 
+/* ---------------- Pro gate ---------------- */
+function showUpgrade(featureId) {
+  const name = featureId && CellSnipLicense.PRO_FEATURES[featureId];
+  $("upgradeLead").textContent = name ? (name + " is part of CellSnip Pro.") : "CellSnip Pro is the firm tier.";
+  $("upgradeLink").href = CellSnipLicense.UPGRADE_URL;
+  $("upgradeStatus").textContent = "";
+  $("upgradeModal").style.display = "block";
+}
+
+function bindPro(el, featureId, fn) {
+  if (!el) return;
+  el.dataset.proFeature = featureId;
+  el.dataset.proGated = "1";
+  el.classList.add("pro-feature");
+  el.classList.toggle("pro-locked", !CellSnipLicense.canUse(featureId));
+  el.onclick = (e) => {
+    e.stopPropagation();
+    if (!CellSnipLicense.canUse(featureId)) {
+      e.preventDefault();
+      showUpgrade(featureId);
+      return;
+    }
+    return fn(e);
+  };
+}
+
+function applyProGates() {
+  document.querySelectorAll("[data-pro-feature]").forEach(el => {
+    const featureId = el.dataset.proFeature;
+    el.classList.add("pro-feature");
+    el.classList.toggle("pro-locked", !CellSnipLicense.canUse(featureId));
+    if (el.dataset.proGated === "1") return;
+    el.dataset.proGated = "1";
+    const original = el.onclick;
+    el.onclick = (e) => {
+      if (!CellSnipLicense.canUse(featureId)) {
+        e.preventDefault();
+        e.stopPropagation();
+        showUpgrade(featureId);
+        return;
+      }
+      if (typeof original === "function") return original.call(el, e);
+    };
+  });
+}
+
 /* ---------------- UI wiring + init ---------------- */
 function bindClick(id, fn) { const el = typeof id === "string" ? $(id) : id; if (el) el.onclick = fn; return el; }
 function bindChange(id, fn) { const el = typeof id === "string" ? $(id) : id; if (el) el.onchange = fn; return el; }
@@ -2170,10 +2109,9 @@ function wire(){
     } catch (e) {
       status("Failed to update snip: " + e.message, "err");
     }
-  };
+    };
+  }
 
-
-  
   // Global Drag & Drop support for dropping PDF files directly into CellSnip
   window.addEventListener("dragover", e => e.preventDefault());
   window.addEventListener("drop", async e => {
@@ -2234,7 +2172,7 @@ function wire(){
     status("Bulk Rollforward complete.", "ok");
   };
   
-  async function autoDetectTemplate(docName) {
+  autoDetectTemplate = async function (docName) {
     if (!docName || !S.docs.has(docName)) return null;
     const d = S.docs.get(docName);
     if (!d || !d.pdf) return null;
@@ -2264,186 +2202,36 @@ function wire(){
     }
   }
 
-  // Auto-build a Table Template by scanning the PDF for column positions
-  // Uses a smarter approach: find the first data row (by locating the Row Key pattern),
-  // then use the X positions of all items in that row to define column boundaries.
-  async function createG703Template(docName) {
+async function createG703Template(docName) {
     const d = S.docs.get(docName);
     if (!d || !d.pdf) throw new Error("Document not loaded");
-    
-    const page = await d.pdf.getPage(1);
-    const tc = await page.getTextContent();
-    const allItems = tc.items.filter(it => it.str && it.str.trim());
-    
-    // Debug: dump all text items to console
-    console.log("=== PDF TEXT ITEMS (page 1) ===");
-    const textItems = allItems.map(it => ({
-      str: it.str.trim(),
-      x: Math.round(it.transform[4] * 10) / 10,
-      y: Math.round(it.transform[5] * 10) / 10,
-      w: Math.round((it.width || 50) * 10) / 10,
-      h: Math.round((it.height || Math.abs(it.transform[3]) || 10) * 10) / 10
-    }));
-    console.table(textItems.slice(0, 80));
-    
-    // Strategy: find the first row that looks like a cost code (e.g. "1-000", "2-016")
-    // Then use items at that Y-level to map column positions
-    const costCodePattern = /^\d{1,2}-\d{2,4}$/;
-    
-    // Group items into visual rows
-    const rows = [];
-    const tol = 4;
-    for (const it of textItems) {
-      const row = rows.find(r => Math.abs(r.y - it.y) <= tol);
-      if (row) { row.items.push(it); row.y = (row.y + it.y) / 2; }
-      else rows.push({ y: it.y, items: [it] });
-    }
-    rows.sort((a, b) => b.y - a.y); // top to bottom (PDF y is bottom-up)
-    
-    // Find the first row containing a cost-code-like item
-    let dataRow = null;
-    let keyItem = null;
-    for (const row of rows) {
-      for (const it of row.items) {
-        if (costCodePattern.test(it.str)) {
-          dataRow = row;
-          keyItem = it;
-          break;
-        }
-      }
-      if (dataRow) break;
-    }
-    
-    if (!dataRow || !keyItem) {
-      // Fallback: try finding item "1" or first numeric-looking item in a row with many items
-      for (const row of rows) {
-        if (row.items.length >= 8) { // data rows typically have many columns
-          const first = row.items.sort((a, b) => a.x - b.x)[0];
-          if (/^\d/.test(first.str)) {
-            dataRow = row;
-            keyItem = first;
-            break;
-          }
-        }
+    const pageCount = Math.min(d.pdf.numPages, 8);
+    let fields = null;
+    let foundPage = 1;
+    let lastErr = null;
+    for (let p = 1; p <= pageCount; p++) {
+      try {
+        const page = await d.pdf.getPage(p);
+        const { items } = await getCachedPageItems(d, page, p);
+        fields = buildG703FieldsFromItems(items).map(f => Object.assign({ page: p }, f));
+        foundPage = p;
+        break;
+      } catch (e) {
+        lastErr = e;
       }
     }
-    
-    if (!dataRow || !keyItem) throw new Error("Could not find a data row with cost codes");
-    
-    console.log("Found data row at y=" + dataRow.y, "with", dataRow.items.length, "items");
-    console.log("Key item:", keyItem.str, "at x=" + keyItem.x);
-    
-    // Sort row items left to right
-    const sortedItems = [...dataRow.items].sort((a, b) => a.x - b.x);
-    console.log("Row items L-R:", sortedItems.map(i => `"${i.str}" @x=${i.x}`));
-    
-    // The key column is the leftmost cost-code item
-    // Now we need to identify which columns are "Work Completed This Period",
-    // "Materials Stored This Period", and "Retainage Current Period"
-    // 
-    // In a standard G703, the columns from left to right are approximately:
-    // Cost Code | Trade Desc | Subcontractor | Scheduled Value | Contract/PO | 
-    // Owner Changes | Adjusted Schedule | Previous Applications | 
-    // Work Completed This Period | Materials Stored This Period |
-    // Completed to Date | % Complete | Balance | Retainage Prev | Retainage Current | 
-    // Total Withheld | Net Current
-    //
-    // Strategy: find all numeric items in the row and identify them by position index
-    
-    const numericItems = sortedItems.filter(it => {
-      const cleaned = it.str.replace(/[$,.()\s-]/g, "");
-      return /^\d+$/.test(cleaned) && cleaned.length > 0;
-    });
-    
-    console.log("Numeric items:", numericItems.map(i => `"${i.str}" @x=${i.x}`));
-    
-    // Build fields array
-    const fields = [];
-    
-    // Row Key: the cost code column
-    fields.push({
-      fieldName: "Row Key",
-      rect: [keyItem.x - 5, 0, keyItem.x + Math.max(keyItem.w, 30) + 5, 999],
-      page: 1
-    });
-    
-    // For the target columns, we need to scan the header area to find which
-    // X positions correspond to which headers.
-    // Look at items ABOVE the data row (higher Y in PDF coords) for header text
-    const headerItems = textItems.filter(it => it.y > dataRow.y + 5);
-    
-    // Group header items by X proximity to find column header clusters
-    const headerClusters = [];
-    for (const it of headerItems) {
-      const cluster = headerClusters.find(c => Math.abs(c.x - it.x) <= 15);
-      if (cluster) { cluster.items.push(it); cluster.x = (cluster.x + it.x) / 2; }
-      else headerClusters.push({ x: it.x, items: [it] });
-    }
-    
-    // For each header cluster, join text to identify the column
-    const columnHeaders = headerClusters.map(c => ({
-      x: c.x,
-      text: c.items.map(i => i.str).join(" ").toLowerCase(),
-      items: c.items
-    }));
-    
-    console.log("Header clusters:", columnHeaders.map(h => `"${h.text}" @x=${Math.round(h.x)}`));
-    
-    // Find target columns by header text
-    const targets = [
-      { patterns: ["completed", "work completed", "this period", "work"], fieldName: "Work Completed This Period" },
-      { patterns: ["stored", "materials stored", "materials", "presently stored"], fieldName: "Materials Stored This Period" },
-      { patterns: ["current period", "current", "retainage"], fieldName: "Retainage Current Period" }
-    ];
-    
-    for (const target of targets) {
-      let bestHeader = null;
-      let bestScore = 0;
-      
-      for (const header of columnHeaders) {
-        let score = 0;
-        for (const pat of target.patterns) {
-          if (header.text.includes(pat)) score += pat.length;
-        }
-        if (score > bestScore) {
-          bestScore = score;
-          bestHeader = header;
-        }
-      }
-      
-      if (bestHeader) {
-        // Find the closest numeric item in the data row to this header X position
-        let closestDataItem = null;
-        let closestDist = Infinity;
-        for (const ni of numericItems) {
-          const dist = Math.abs(ni.x - bestHeader.x);
-          if (dist < closestDist) { closestDist = dist; closestDataItem = ni; }
-        }
-        
-        if (closestDataItem) {
-          const colW = Math.max(closestDataItem.w, 40);
-          fields.push({
-            fieldName: target.fieldName,
-            rect: [closestDataItem.x - 8, 0, closestDataItem.x + colW + 8, 999],
-            page: 1
-          });
-          console.log(`Mapped "${target.fieldName}" -> header "${bestHeader.text}" -> data @x=${closestDataItem.x}`);
-        }
-      }
-    }
-    
-    if (fields.length < 2) throw new Error("Could not detect enough columns. Check browser console (F12) for debug info.");
-    
-    const tplName = "G703 Schedule of Values";
-    S.templates.set(tplName, {
-      category: "User Templates",
-      keywords: ["schedule of values", "application for payment", "continuation sheet", "g703", "g-703"],
+    if (!fields) throw (lastErr || new Error("Could not find a G703 table"));
+    const prev = S.templates.get("G703 Schedule of Values") || {};
+    S.templates.set("G703 Schedule of Values", {
+      category: prev.category || "Standard Templates",
+      keywords: prev.keywords || ["schedule of values", "continuation sheet", "g703", "g-703"],
       isTable: true,
+      placeholder: false,
       fields: fields
     });
     await saveRegistry();
-    status(`Auto-created "${tplName}" with ${fields.length} columns: ${fields.map(f => f.fieldName).join(", ")}`, "ok");
-    return tplName;
+    status("Read G703 columns from page " + foundPage + ": " + fields.map(f => f.fieldName).join(", "), "ok");
+    return "G703 Schedule of Values";
   }
 
   function buildTemplateSelectHTML(selectedVal) {
@@ -2539,10 +2327,16 @@ function wire(){
   };
 
   async function executeTableMatch(docName, tplName) {
-    const tplData = S.templates.get(tplName);
+    let tplData = S.templates.get(tplName);
     if (!tplData || !tplData.isTable) throw new Error("Invalid Table Template");
+    if (tplData.placeholder) {
+      status("Reading G703 columns from the document…", "ok");
+      await createG703Template(docName);
+      tplData = S.templates.get(tplName) || S.templates.get("G703 Schedule of Values");
+      if (!tplData || tplData.placeholder) throw new Error("Could not read G703 columns from this PDF. Use Table Template mode to draw them.");
+    }
     const fields = tplData.fields;
-    if (fields.length < 2) throw new Error("Table template must have at least a Row Key field and one Target field. You must draw a box around the key column first.");
+    if (!fields || fields.length < 2) throw new Error("Table template must have at least a Row Key field and one Target field. You must draw a box around the key column first.");
     
     // The first field is the row key column, the rest are target columns
     const keyField = fields[0];
@@ -2583,12 +2377,9 @@ function wire(){
     
     if (keysToFind.length === 0) {
       status("No keys found in Excel selection.", "err");
-    // Helper to normalize strings (remove spaces, hyphens, en-dashes, em-dashes, and normalize O/0, I/1 for OCR)
-    const norm = str => String(str).toLowerCase()
-      .replace(/[oO]/g, "0")
-      .replace(/[lI]/g, "1")
-      .replace(/[\s\xA0\u2013\u2014\-]+/g, "");
-    
+      return;
+    }
+
     // 2. Pre-scan PDF pages to find where these keys exist
     // Search selected document first; if 0 matches, search ALL loaded documents automatically!
     const docsToSearch = [docName];
@@ -2620,14 +2411,10 @@ function wire(){
         });
 
         for (const req of keysToFind) {
-          const normReq = norm(req.key);
-          if (!normReq) continue;
+          if (!normalizeMatchKey(req.key)) continue;
 
-          // Find matching row
-          const matchedRow = visualRows.find(vRow => {
-            const normRowText = norm(vRow.text);
-            return normRowText.includes(normReq);
-          });
+          // Token match so cost code 01-100 does not also hit 01-1000.
+          const matchedRow = visualRows.find(vRow => rowHasKey(vRow.text, req.key));
 
           if (matchedRow) {
             // Avoid duplicate matches for the same key on the same page
@@ -2674,8 +2461,8 @@ function wire(){
       const outRow = [];
       for (let j = 0; j < targetFields.length; j++) {
         const tf = targetFields[j];
-        // Dynamic bounding box for this column with 12pt horizontal padding
-        const dynRect = [tf.rect[0] - 12, rowY1 - 2, tf.rect[2] + 12, rowY2 + 2];
+        // Column rects already run to the midpoint between neighbors; a small pad catches edge glyphs.
+        const dynRect = [tf.rect[0] - 4, rowY1 - 2, tf.rect[2] + 4, rowY2 + 2];
         
         let extracted = "";
         try {
@@ -2823,45 +2610,33 @@ function wire(){
                 confidence = resolved.confidence;
                 const pageObj = await doc.pdf.getPage(matchedPage);
 
-                let useRect = [...resolved.rect];
-                if (confidence === "position" || confidence === "anchor-not-found") {
-                  // Fix for old BUILT_IN_TEMPLATES which used [x, y, w, h]
-                  if (useRect[2] < useRect[0] || (useRect[2] - useRect[0] < 5 && useRect[2] > 0) || (useRect.length===4 && useRect[2] <= 400 && useRect[0] >= 50)) {
-                    // likely [x, y, w, h] where x2 would normally be larger than x1.
-                    // Actually, just reliably check: if the template was built-in, they were [x, y, w, h].
-                    // Wait, let's just convert any [x, y, w, h] assuming top-down Y.
-                    // Since all user templates were generated via toPdfRect, they have x2 > x1 and y2 > y1 and they are absolute PDF points.
-                    // For built-ins, w is usually < 200, x is usually > 50.
-                    // Let's just normalize if it looks like [x, y, w, h]:
-                    if (useRect[2] < 300 && useRect[3] < 100) {
-                       // Definitely [w, h]
-                       const [x, y, w, h] = useRect;
-                       // Convert top-down (x, y, w, h) to bottom-up (x1, y1, x2, y2)
-                       // assuming page height ~ 792 for built-in templates
-                       const ph = pageObj.view[3] || 792;
-                       useRect = [x, ph - y - h, x + w, ph - y];
-                    }
+                let raw = "";
+                let useRect = resolved.rect ? resolved.rect.slice() : null;
+                if (resolved.inlineValue) {
+                  raw = resolved.inlineValue;
+                } else if (useRect) {
+                  // Only rewrite rectangles that are not valid PDF boxes (x2 < x1).
+                  // Those came from older templates stored as [x, y, w, h].
+                  if ((confidence === "position" || confidence === "anchor-not-found") && (useRect[2] < useRect[0] || useRect[3] < useRect[1])) {
+                    const x = useRect[0], y = useRect[1], w = useRect[2], h = useRect[3];
+                    const ph = (pageObj.view && pageObj.view[3]) || 792;
+                    useRect = [x, ph - y - h, x + w, ph - y];
+                  }
+                  const items = await extractItemsAny(useRect, doc, pageObj, matchedPage);
+                  if (items.length > 0) {
+                    raw = groupRows(items).map(row => row.map(i => i.str).join(" ")).join("\n").trim();
                   }
                 }
 
-                let raw = "";
-                // Falls back to a cached whole-page OCR pass when this page
-                // has no text layer (one OCR pass per page, reused across
-                // every field/document instead of one Tesseract call each).
-                const items = await extractItemsAny(useRect, doc, pageObj, matchedPage);
-                if (items.length > 0) {
-                  const rowsGrouped = groupRows(items);
-                  raw = rowsGrouped.map(row => row.map(i => i.str).join(" ")).join("\n").trim();
+                extracted = raw ? (coerce(raw) ?? raw) : "";
+                if (extracted === "" && field.anchor && (confidence === "anchor-not-found" || confidence === "position")) {
+                  confidence = "anchor-not-found-empty";
                 }
 
-                extracted = raw ? (coerce(raw) ?? raw) : "";
-                if (extracted === "" && confidence === "anchor-not-found") confidence = "anchor-not-found-empty";
-
-                // Register snip for cross-referencing
                 const snipKey = `${safeSheetName}!${getColLetter(rowVals.length)}${rows.length + 2}`;
                 S.registry.set(snipKey, {
                   key: snipKey, sheet: safeSheetName, addr: `${getColLetter(rowVals.length)}${rows.length + 2}`,
-                  mode: "text", value: extracted, doc: docName, page: matchedPage, rect: useRect, raw: raw, ts: new Date().toISOString()
+                  mode: "text", value: extracted, doc: docName, page: matchedPage, rect: useRect || [0, 0, 0, 0], raw: raw, ts: new Date().toISOString()
                 });
 
               } catch(e) { console.error("Extraction error", e); extracted = "ERROR"; confidence = "error"; }
@@ -2911,7 +2686,7 @@ function wire(){
   };
   
   function openFileDialog() {
-    const dialogUrl = "https://novestco.github.io/cellsnip/dialog.html";
+    const dialogUrl = new URL("dialog.html?v=2", window.location.href).href;
     if (Office.context && Office.context.ui && Office.context.ui.displayDialogAsync) {
       Office.context.ui.displayDialogAsync(dialogUrl, { height: 45, width: 35, displayInIframe: false }, (asyncResult) => {
         if (asyncResult.status === Office.AsyncResultStatus.Failed) {
@@ -2935,9 +2710,17 @@ function wire(){
     }
   }
 
-  if ($("btnOpen")) if ($("btnOpen")) $("btnOpen").onclick = openFileDialog;
-  if ($("btnEmptyOpen")) if ($("btnEmptyOpen")) $("btnEmptyOpen").onclick = openFileDialog;
-  if ($("btnSidebarOpen")) if ($("btnSidebarOpen")) $("btnSidebarOpen").onclick = openFileDialog;
+  function bindAddPdf(id) {
+    const el = $(id);
+    if (!el) return;
+    el.addEventListener("click", (e) => {
+      e.preventDefault();
+      openFileDialog();
+    });
+  }
+  bindAddPdf("btnOpen");
+  bindAddPdf("btnEmptyOpen");
+  bindAddPdf("btnSidebarOpen");
 
   const handleFileSelect = async (files) => {
     for (const f of files) {
@@ -3139,8 +2922,21 @@ function wire(){
   }
   selPeriod.onchange = e => { S.period = e.target.value; };
   if ($("btnCloseDashboard")) if ($("btnCloseDashboard")) $("btnCloseDashboard").onclick = () => $("dashboardModal").style.display = "none";
-}
-}
+  if ($("btnAiExtract")) $("btnAiExtract").onclick = () => {
+    status("AI extraction is a CellSnip Pro service and is not connected in this build.", "err");
+  };
+  if ($("btnPro")) $("btnPro").onclick = () => showUpgrade("");
+  if ($("btnCloseUpgrade")) $("btnCloseUpgrade").onclick = () => { $("upgradeModal").style.display = "none"; };
+  if ($("btnActivateLicense")) $("btnActivateLicense").onclick = async () => {
+    const state = await CellSnipLicense.saveKey($("licenseKeyInput").value);
+    $("upgradeStatus").textContent = state.pro ? "CellSnip Pro is active for this browser." : (state.message || "CellSnip Pro is not active.");
+    applyProGates();
+  };
+  applyProGates();
+  globalThis.CellSnipState = S;
+  globalThis.createG703Template = createG703Template;
+  globalThis.executeTableMatch = executeTableMatch;
+  globalThis.autoDetectTemplate = autoDetectTemplate;
 
 async function buildDashboard() {
   $("dashboardModal").style.display = "block";
@@ -3376,7 +3172,7 @@ async function initCellSnip(){
   isInitStarted = true;
   try {
     wire();
-    status("Ready — click + PDF or drop a PDF to start.", "ok");
+    status("Ready — open a PDF, select a cell, then drag a box.", "ok");
     
     try {
       if (typeof Office !== "undefined" && Office.context && Office.context.document) {
