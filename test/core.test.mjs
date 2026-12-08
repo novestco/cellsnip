@@ -45,6 +45,14 @@ test("Name Box addresses match the snip key", () => {
   assert.equal(core.lookupSnip(registry, "Sheet1", 25, 100, "$Z$101"), null);
 });
 
+test("selection poll backs off and hides a short Office error", () => {
+  assert.equal(core.nextPollDelay(false), 700);
+  assert.equal(core.nextPollDelay(true), 1500);
+  assert.equal(core.officeErrorIsVisible(4999), false);
+  assert.equal(core.officeErrorIsVisible(5000), true);
+  assert.equal(core.sourceStatusLine("Sheet1", "Z100", 2), "Source for Sheet1!Z100: page 2");
+});
+
 test("Go to source stays available once a snip exists", () => {
   assert.deepEqual(core.selectionControls(0, false), { gotoEnabled: false, deleteEnabled: false });
   assert.equal(core.selectionControls(1, false).gotoEnabled, true);

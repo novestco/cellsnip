@@ -73,6 +73,11 @@
   .srcHighlight{position:absolute;border:2px solid #b8860b;background:rgba(184,134,11,.15);pointer-events:none;}
   @keyframes blinkFlash { 0%{opacity:1;} 50%{opacity:0.3;} 100%{opacity:1;} }
   .srcHighlight.active{animation:blinkFlash 0.8s ease-in-out 3; z-index:9;}
+  @keyframes cellsnipPulse {
+    0%{ box-shadow: 0 0 0 0 rgba(184,134,11,.9); }
+    100%{ box-shadow: 0 0 0 14px rgba(184,134,11,0); }
+  }
+  .srcHighlight.pulse{ animation: cellsnipPulse .34s ease-out 3; z-index: 9; }
   #emptyState{color:var(--muted);text-align:center;margin-top:80px;line-height:1.7;padding:0 20px}
   #emptyState .big{font-size:15px;color:var(--ink)}
   /* ---------- footer ---------- */
@@ -1895,14 +1900,59 @@ async function loadRangeCell(which) {
   });
 }
 
+function withTimeout(promise, ms) {
+  return new Promise((resolve, reject) => {
+    const timer = setTimeout(() => reject(new Error("timeout")), ms);
+    promise.then(
+      value => { clearTimeout(timer); resolve(value); },
+      err => { clearTimeout(timer); reject(err); }
+    );
+  });
+}
+
 async function readActiveCell() {
+  let active = null;
+  let activeError = null;
+  let selected = null;
   try {
-    return await loadRangeCell("active");
+    active = await withTimeout(loadRangeCell("active"), 2000);
   } catch (e) {
-    const cell = await loadRangeCell("selected");
-    cell.fallback = "getActiveCell " + (e && e.message ? e.message : e);
-    return cell;
+    activeError = e;
   }
+  try {
+    selected = await withTimeout(loadRangeCell("selected"), 2000);
+  } catch (e) {
+    if (active) return active;
+    throw activeError || e;
+  }
+  if (active && selected) {
+    const activeKey = active.sheet + "!" + active.addr;
+    const selectedKey = selected.sheet + "!" + selected.addr;
+    // Excel on the web can leave getActiveCell on the cell the add-in last
+    // selected (the row below a snip) after the user clicks elsewhere.
+    if (activeKey !== selectedKey) return selected;
+    return active;
+  }
+  if (selected) {
+    selected.fallback = "getActiveCell " + (activeError && activeError.message ? activeError.message : activeError || "");
+    return selected;
+  }
+  throw activeError || new Error("Could not read the active cell");
+}
+
+let officeErrorSince = 0;
+
+function noteOfficeError(e) {
+  const msg = e && e.message ? e.message : String(e);
+  if (!officeErrorSince) officeErrorSince = Date.now();
+  const persisted = officeErrorIsVisible(Date.now() - officeErrorSince);
+  showSelectionDebug(describeSelection(null, msg));
+  if (persisted) status("Could not read the active cell: " + msg, "err");
+  return persisted;
+}
+
+function noteOfficeOk() {
+  officeErrorSince = 0;
 }
 
 function applySelectionUi(cell) {
@@ -1933,42 +1983,49 @@ function applySelectionUi(cell) {
 }
 
 async function refreshSelectionUi(options) {
-  const force = options && options.force;
   if (selectionReadBusy) {
-    if (!force) return null;
+    if (!(options && options.force)) return null;
     while (selectionReadBusy) await new Promise(resolve => setTimeout(resolve, 30));
   }
   selectionReadBusy = true;
   try {
     const cell = await readActiveCell();
+    noteOfficeOk();
     const changed = applySelectionUi(cell);
-    if (options && options.jump && changed && cell.rec) await revealSource(cell.rec);
+    if (options && options.jump && changed && cell.rec) await revealSource(cell.rec, cell);
     return cell;
-  } catch (e) {
-    console.error("refreshSelectionUi", e);
-    const controls = selectionControls(S.registry.size, false);
-    if ($("btnGoto")) $("btnGoto").disabled = !controls.gotoEnabled;
-    if ($("btnDeleteSnip")) $("btnDeleteSnip").disabled = !controls.deleteEnabled;
-    showSelectionDebug(describeSelection(null, e && e.message ? e.message : String(e)));
-    return null;
   } finally {
     selectionReadBusy = false;
   }
 }
 
 function onSelectionChanged() {
-  return refreshSelectionUi({ jump: true });
+  return refreshSelectionUi({ jump: true }).catch(e => { noteOfficeError(e); });
 }
 
 function startSelectionPoll() {
   if (S.selectionPoll) return;
-  const tick = () => {
-    if (document.visibilityState !== "visible") return;
-    refreshSelectionUi({ jump: true });
+  S.selectionPoll = true;
+  const tick = async () => {
+    let failed = false;
+    try {
+      if (document.visibilityState !== "hidden") {
+        await refreshSelectionUi({ jump: true });
+      }
+    } catch (e) {
+      failed = true;
+      console.error("selection poll", e);
+      noteOfficeError(e);
+    } finally {
+      // A failed or hung read must not clear the timer. Back off, then tick again.
+      setTimeout(tick, nextPollDelay(failed));
+    }
   };
-  S.selectionPoll = setInterval(tick, 700);
+  setTimeout(tick, nextPollDelay(false));
   document.addEventListener("visibilitychange", () => {
-    if (document.visibilityState === "visible") tick();
+    if (document.visibilityState === "visible") {
+      refreshSelectionUi({ jump: true }).catch(e => noteOfficeError(e));
+    }
   });
 }
 
@@ -2018,8 +2075,8 @@ async function registerSelectionTracking() {
 
 async function deleteSnip(){
   let cell;
-  try { cell = await readActiveCell(); }
-  catch (e) { status("Could not read the active cell: " + (e.message || e), "err"); return; }
+  try { cell = await readActiveCell(); noteOfficeOk(); }
+  catch (e) { noteOfficeError(e); return; }
   applySelectionUi(cell);
   if (!cell.rec) {
     status("No snip on " + cell.sheet + "!" + cell.addr + ".", "err");
@@ -2059,31 +2116,45 @@ async function gotoSource(){
       status("No snip on " + cell.sheet + "!" + cell.addr + ".", "err");
       return;
     }
-    await revealSource(cell.rec);
+    await revealSource(cell.rec, cell);
   } catch (e) {
-    status("Could not read the active cell: " + (e.message || e), "err");
+    noteOfficeError(e);
   }
 }
 
-async function revealSource(rec){
+function pulseHighlight(hl) {
+  if (!hl) return;
+  hl.classList.remove("pulse");
+  void hl.offsetWidth;
+  hl.classList.add("pulse");
+}
+
+async function revealSource(rec, cell){
   try {
-    S.selectedCell = { sheet: rec.sheet, addr: rec.addr };
     if (!rec) return;
+    const sheet = (cell && cell.sheet) || rec.sheet;
+    const addr = (cell && cell.addr) || rec.addr;
+    S.selectedCell = { sheet: sheet, addr: addr };
     if (!S.docs.has(rec.doc)){
       status(`Document "${rec.doc}" is not loaded — open it with + PDF.`, "err"); return;
     }
     await switchDoc(rec.doc, rec.page);
     if (rec.rect){
       const v = toViewRect(rec.rect);
-      const hl = document.querySelector(`.srcHighlight[data-key="${rec.key}"]`);
-      if (hl) {
-        hl.classList.remove("active");
-        void hl.offsetWidth; // trigger reflow
-        hl.classList.add("active");
+      let hl = document.querySelector(`.srcHighlight[data-key="${rec.key}"]`);
+      if (!hl) {
+        drawHighlight(rec.rect, rec.mode || "text", rec.key);
+        hl = document.querySelector(`.srcHighlight[data-key="${rec.key}"]`);
       }
-      $("viewerWrap").scrollTo({top: Math.max(0, v.y - 120), behavior:"smooth"});
+      pulseHighlight(hl);
+      const wrap = $("viewerWrap");
+      if (wrap) {
+        const top = Math.max(0, v.y - 120);
+        wrap.scrollTop = Math.max(0, top - 48);
+        requestAnimationFrame(() => wrap.scrollTo({ top: top, behavior: "smooth" }));
+      }
     }
-    status(`Source: ${rec.doc}, page ${rec.page}`, "ok");
+    status(sourceStatusLine(sheet, addr, rec.page), "ok");
   } catch(e) {
     console.error("gotoSource error", e);
     status("Error jumping to source: " + e.message, "err");
