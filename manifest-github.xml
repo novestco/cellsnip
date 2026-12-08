@@ -26,7 +26,7 @@
   </Requirements>
 
   <DefaultSettings>
-    <SourceLocation DefaultValue="https://novestco.github.io/cellsnip/taskpane.html?v=3"/>
+    <SourceLocation DefaultValue="https://novestco.github.io/cellsnip/taskpane.html?v=4"/>
   </DefaultSettings>
 
   <Permissions>ReadWriteDocument</Permissions>
@@ -79,7 +79,7 @@
         <bt:Image id="CellSnip.Icon80" DefaultValue="https://novestco.github.io/cellsnip/icon-80.png"/>
       </bt:Images>
       <bt:Urls>
-        <bt:Url id="CellSnip.Taskpane.Url" DefaultValue="https://novestco.github.io/cellsnip/taskpane.html?v=3"/>
+        <bt:Url id="CellSnip.Taskpane.Url" DefaultValue="https://novestco.github.io/cellsnip/taskpane.html?v=4"/>
       </bt:Urls>
       <bt:ShortStrings>
         <bt:String id="CellSnip.GroupLabel" DefaultValue="CellSnip"/>

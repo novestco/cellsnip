@@ -32,6 +32,19 @@ test("a boxed region becomes rows and columns", () => {
   assert.deepEqual(onlyAmount.map(item => item.str), ["500.00"]);
 });
 
+test("Name Box addresses match the snip key", () => {
+  assert.equal(core.normalizeCellKey("Sheet1", "$Z$100"), "Sheet1!Z100");
+  assert.equal(core.normalizeCellKey("Sheet1", "Sheet1!$Z$100"), "Sheet1!Z100");
+  assert.equal(core.normalizeCellKey("", "'My Sheet'!$B$2:$B$2"), "My Sheet!B2");
+  assert.equal(core.cellKeyFromIndexes("Sheet1", 25, 99), "Sheet1!Z100");
+
+  const registry = new Map();
+  registry.set("Sheet1!Z100", { sheet: "Sheet1", addr: "Z100", doc: "invoice.pdf", page: 1 });
+  const hit = core.lookupSnip(registry, "Sheet1", 25, 99, "Sheet1!$Z$100");
+  assert.equal(hit.doc, "invoice.pdf");
+  assert.equal(core.lookupSnip(registry, "Sheet1", 25, 100, "$Z$101"), null);
+});
+
 test("a key matches the whole token, not a longer code", () => {
   assert.equal(core.rowHasKey("01-100 Earthwork 2,500.00", "01-100"), true);
   assert.equal(core.rowHasKey("01-1000 Earthwork 2,500.00", "01-100"), false);
