@@ -115,6 +115,27 @@ test("core snip flow: open a PDF, snip value sum and table, jump back to the hig
     await page.evaluate(() => refreshSelectionUi({ jump: false }));
     assert.equal(await page.locator("#cellAddr").innerText(), "Sheet1!Z100");
     await page.evaluate(() => {
+      window.__excel.failHeavy = true;
+      window.__excel.selection.row = 104;
+      window.__excel.selection.col = 25;
+      window.__excel.selection.address = "Sheet1!$Z$105";
+    });
+    await page.evaluate(() => refreshSelectionUi({ jump: false }));
+    assert.equal(await page.locator("#cellAddr").innerText(), "Sheet1!Z105");
+    assert.match(await page.locator("#selectionDebug").innerText(), /path address-only/);
+    await page.evaluate(() => {
+      window.__excel.failHeavy = false;
+      window.__excel.failReads = 30;
+      window.__excel.selectedData = '<c r="Z101"/>';
+    });
+    await page.evaluate(() => refreshSelectionUi({ jump: false }));
+    assert.equal(await page.locator("#cellAddr").innerText(), "Sheet1!Z101");
+    assert.match(await page.locator("#selectionDebug").innerText(), /path getSelectedDataAsync/);
+    await page.evaluate(() => {
+      window.__excel.failReads = 0;
+      window.__excel.selectedData = null;
+      window.__excel.failHeavy = false;
+      window.__excel.hangReads = false;
       window.__excel.selection.row = 0;
       window.__excel.selection.col = 0;
       window.__excel.selection.address = "";
@@ -250,6 +271,19 @@ test("core snip flow: open a PDF, snip value sum and table, jump back to the hig
     await page.waitForFunction(() => document.getElementById("status").textContent === "Source for Sheet1!A1: page 1", null, { timeout: 4000 });
     await page.waitForFunction(() => document.querySelector(".srcHighlight.pulse"));
     assert.equal(await page.locator("#cellAddr").innerText(), "Sheet1!A1");
+    await page.evaluate(() => {
+      window.__excel.failReads = 30;
+      window.__excel.selectedData = null;
+      document.getElementById("status").textContent = "";
+      document.querySelectorAll(".srcHighlight.pulse").forEach(el => el.classList.remove("pulse"));
+    });
+    await page.click("#btnGoto");
+    await page.waitForFunction(() => /^Source for Sheet1!.+: page \d+$/.test(document.getElementById("status").textContent), null, { timeout: 4000 });
+    const fallbackStatus = await page.locator("#status").innerText();
+    assert.doesNotMatch(fallbackStatus, /internal error|timeout/i);
+    assert.match(await page.locator("#selectionDebug").innerText(), /path (last-cell|latest-snip)/);
+    await page.waitForFunction(() => document.querySelector(".srcHighlight.pulse"));
+    await page.evaluate(() => { window.__excel.failReads = 0; });
 
     await page.click("#btnNext");
     await page.waitForFunction(() => document.getElementById("pageNum").value === "2");

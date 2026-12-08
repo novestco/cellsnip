@@ -1754,6 +1754,7 @@ function rememberSnip(rec) {
   rec.key = key;
   rec.addr = key.split("!").pop();
   S.registry.set(key, rec);
+  S.lastSnipKey = key;
   persistSessionSnips();
 }
 
@@ -1770,6 +1771,7 @@ function restoreSessionSnips() {
     const all = JSON.parse(sessionStorage.getItem(SESSION_SNIPS) || "{}");
     for (const [key, rec] of Object.entries(all)) {
       if (rec && !S.registry.has(key)) S.registry.set(key, rec);
+      if (rec) S.lastSnipKey = key;
     }
   } catch (e) {}
 }
@@ -1787,6 +1789,7 @@ async function loadRegistry(){
         if (!r[0]) continue;
         S.registry.set(r[0], { key:r[0], sheet:r[1], addr:r[2], mode:r[3], value:r[4],
           doc:r[5], page:Number(r[6])||1, rect: safeJson(r[7]), raw:r[8], multi: safeJson(r[9]) });
+        S.lastSnipKey = r[0];
       }
       
       // Load Templates
@@ -1867,7 +1870,9 @@ function showSelectionDebug(text) {
 }
 
 function describeSelection(cell, error) {
-  const key = cell ? cellKeyFromIndexes(cell.sheet, cell.col, cell.row) : "";
+  const key = cell && cell.col != null && cell.row != null
+    ? cellKeyFromIndexes(cell.sheet, cell.col, cell.row)
+    : (cell ? (cell.sheet + "!" + cell.addr) : "");
   const hooks = "events doc=" + S.selectionHooks.document
     + " book=" + S.selectionHooks.workbook
     + " sheet=" + S.selectionHooks.worksheet;
@@ -1876,6 +1881,7 @@ function describeSelection(cell, error) {
     key: key,
     matchedKey: cell && cell.rec && (cell.rec.key || key),
     registrySize: S.registry.size,
+    path: cell && cell.path,
     hooks: hooks,
     error: error || (cell && cell.fallback) || ""
   });
@@ -1910,34 +1916,95 @@ function withTimeout(promise, ms) {
   });
 }
 
+function finishReadCell(parsed, path) {
+  if (!parsed) throw new Error("address missing");
+  parsed.path = path;
+  parsed.rec = lookupSnip(S.registry, parsed.sheet, parsed.col, parsed.row, parsed.raw);
+  return parsed;
+}
+
+async function loadAddressOnly() {
+  return Excel.run(async ctx => {
+    const rng = ctx.workbook.getSelectedRange();
+    rng.load("address");
+    await ctx.sync();
+    return finishReadCell(cellFromAddress(String(rng.address || ""), S.lastGoodCell && S.lastGoodCell.sheet), "address-only");
+  });
+}
+
+function loadViaSelectedData() {
+  return new Promise((resolve, reject) => {
+    const doc = (typeof Office !== "undefined" && Office.context && Office.context.document) || null;
+    if (!doc || typeof doc.getSelectedDataAsync !== "function") {
+      reject(new Error("getSelectedDataAsync unavailable"));
+      return;
+    }
+    const coercion = (Office.CoercionType && (Office.CoercionType.Ooxml || Office.CoercionType.Text)) || "ooxml";
+    let settled = false;
+    const timer = setTimeout(() => {
+      if (settled) return;
+      settled = true;
+      reject(new Error("timeout"));
+    }, selectionReadTimeoutMs);
+    doc.getSelectedDataAsync(coercion, result => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timer);
+      const ok = result && result.status === Office.AsyncResultStatus.Succeeded;
+      if (!ok) {
+        reject(new Error(result && result.error && result.error.message || "getSelectedDataAsync failed"));
+        return;
+      }
+      try {
+        const hint = S.lastGoodCell && S.lastGoodCell.sheet;
+        resolve(finishReadCell(cellFromSelectedData(result.value, hint), "getSelectedDataAsync"));
+      } catch (e) {
+        reject(e);
+      }
+    });
+  });
+}
+
+function firstSuccess(promises) {
+  return new Promise((resolve, reject) => {
+    let pending = promises.length;
+    let lastError = null;
+    if (!pending) {
+      reject(new Error("read failed"));
+      return;
+    }
+    promises.forEach(promise => {
+      Promise.resolve(promise).then(resolve, err => {
+        lastError = err || lastError;
+        pending -= 1;
+        if (!pending) reject(lastError || new Error("read failed"));
+      });
+    });
+  });
+}
+
 async function readActiveCell() {
-  let active = null;
-  let activeError = null;
-  let selected = null;
+  const selectedData = loadViaSelectedData().catch(error => ({ error: error }));
   try {
-    active = await withTimeout(loadRangeCell("active"), 2000);
-  } catch (e) {
-    activeError = e;
+    const cell = await withTimeout(loadRangeCell("selected"), selectionReadTimeoutMs);
+    cell.path = "selected-range";
+    return cell;
+  } catch (heavyError) {
+    const addressOnly = withTimeout(loadAddressOnly(), selectionReadTimeoutMs);
+    try {
+      return await firstSuccess([
+        addressOnly,
+        selectedData.then(result => {
+          if (result && result.error) throw result.error;
+          return result;
+        })
+      ]);
+    } catch (e) {
+      const err = heavyError || e;
+      err.fallback = e && e.message ? e.message : String(e || "");
+      throw err;
+    }
   }
-  try {
-    selected = await withTimeout(loadRangeCell("selected"), 2000);
-  } catch (e) {
-    if (active) return active;
-    throw activeError || e;
-  }
-  if (active && selected) {
-    const activeKey = active.sheet + "!" + active.addr;
-    const selectedKey = selected.sheet + "!" + selected.addr;
-    // Excel on the web can leave getActiveCell on the cell the add-in last
-    // selected (the row below a snip) after the user clicks elsewhere.
-    if (activeKey !== selectedKey) return selected;
-    return active;
-  }
-  if (selected) {
-    selected.fallback = "getActiveCell " + (activeError && activeError.message ? activeError.message : activeError || "");
-    return selected;
-  }
-  throw activeError || new Error("Could not read the active cell");
 }
 
 let officeErrorSince = 0;
@@ -1945,14 +2012,33 @@ let officeErrorSince = 0;
 function noteOfficeError(e) {
   const msg = e && e.message ? e.message : String(e);
   if (!officeErrorSince) officeErrorSince = Date.now();
-  const persisted = officeErrorIsVisible(Date.now() - officeErrorSince);
-  showSelectionDebug(describeSelection(null, msg));
-  if (persisted) status("Could not read the active cell: " + msg, "err");
-  return persisted;
+  showSelectionDebug(describeSelection(S.lastGoodCell, msg));
+  return officeErrorIsVisible(Date.now() - officeErrorSince);
 }
 
 function noteOfficeOk() {
   officeErrorSince = 0;
+}
+
+function rememberGoodCell(cell) {
+  if (!cell || !cell.sheet || !cell.addr) return;
+  if (cell.path === "last-cell" || cell.path === "latest-snip") return;
+  S.lastGoodCell = {
+    sheet: cell.sheet,
+    addr: cell.addr,
+    col: cell.col,
+    row: cell.row,
+    raw: cell.raw || (cell.sheet + "!" + cell.addr),
+    rec: cell.rec || null,
+    path: cell.path || ""
+  };
+}
+
+function latestSnip() {
+  if (S.lastSnipKey && S.registry.has(S.lastSnipKey)) return S.registry.get(S.lastSnipKey);
+  let last = null;
+  for (const rec of S.registry.values()) last = rec;
+  return last;
 }
 
 function applySelectionUi(cell) {
@@ -1991,6 +2077,7 @@ async function refreshSelectionUi(options) {
   try {
     const cell = await readActiveCell();
     noteOfficeOk();
+    rememberGoodCell(cell);
     const changed = applySelectionUi(cell);
     if (options && options.jump && changed && cell.rec) await revealSource(cell.rec, cell);
     return cell;
@@ -2075,8 +2162,8 @@ async function registerSelectionTracking() {
 
 async function deleteSnip(){
   let cell;
-  try { cell = await readActiveCell(); noteOfficeOk(); }
-  catch (e) { noteOfficeError(e); return; }
+  try { cell = await readActiveCell(); noteOfficeOk(); rememberGoodCell(cell); }
+  catch (e) { noteOfficeError(e); status("Could not read the active cell.", "err"); return; }
   applySelectionUi(cell);
   if (!cell.rec) {
     status("No snip on " + cell.sheet + "!" + cell.addr + ".", "err");
@@ -2109,17 +2196,29 @@ async function deleteSnip(){
 }
 
 async function gotoSource(){
+  let cell = null;
   try {
-    const cell = await readActiveCell();
-    applySelectionUi(cell);
-    if (!cell.rec) {
-      status("No snip on " + cell.sheet + "!" + cell.addr + ".", "err");
-      return;
-    }
-    await revealSource(cell.rec, cell);
+    cell = await readActiveCell();
+    rememberGoodCell(cell);
+    noteOfficeOk();
   } catch (e) {
-    noteOfficeError(e);
+    console.error("gotoSource read", e);
+    cell = gotoFallback(S.lastGoodCell, latestSnip());
+    showSelectionDebug(describeSelection(cell, ""));
   }
+  if (!cell) {
+    status("No snip to show yet.", "err");
+    return;
+  }
+  if (!cell.rec && cell.col != null && cell.row != null) {
+    cell.rec = lookupSnip(S.registry, cell.sheet, cell.col, cell.row, cell.raw);
+  }
+  applySelectionUi(cell);
+  if (!cell.rec) {
+    status("No snip on " + cell.sheet + "!" + cell.addr + ".", "err");
+    return;
+  }
+  await revealSource(cell.rec, cell);
 }
 
 function pulseHighlight(hl) {

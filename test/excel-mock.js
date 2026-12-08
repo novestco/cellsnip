@@ -33,7 +33,7 @@
       formulas: [[""]],
       _values: [[""]],
       format: formatObj(),
-      load: function () {},
+      load: function (props) { window.__excel.lastLoad = props; },
       select: function () {
         window.__excel.selection.sheet = sheetName;
         window.__excel.selection.row = row;
@@ -131,17 +131,11 @@
       return Promise.resolve(callback({
         workbook: {
           getSelectedRange: function () {
-            if (window.__excel.failReads > 0) {
-              window.__excel.failReads--;
-              throw new Error("An internal error has occurred.");
-            }
+            window.__excel.lastLoad = null;
             return selectionRange();
           },
           getActiveCell: function () {
-            if (window.__excel.failReads > 0) {
-              window.__excel.failReads--;
-              throw new Error("An internal error has occurred.");
-            }
+            window.__excel.lastLoad = null;
             return selectionRange();
           },
           onSelectionChanged: { add: function () {} },
@@ -164,7 +158,19 @@
             load: function () {}
           }
         },
-        sync: function () { return Promise.resolve(); }
+        sync: function () {
+          if (window.__excel.hangReads) return new Promise(function () {});
+          var load = window.__excel.lastLoad;
+          var heavy = Array.isArray(load) && load.indexOf("rowIndex") !== -1;
+          if (window.__excel.failHeavy && heavy) {
+            return Promise.reject(new Error("An internal error has occurred."));
+          }
+          if (window.__excel.failReads > 0) {
+            window.__excel.failReads--;
+            return Promise.reject(new Error("An internal error has occurred."));
+          }
+          return Promise.resolve();
+        }
       }));
     }
   };
@@ -180,7 +186,18 @@
     },
     context: {
       host: "Excel",
-      document: { addHandlerAsync: function () {} },
+      document: {
+        addHandlerAsync: function () {},
+        getSelectedDataAsync: function (coercion, callback) {
+          var cb = typeof callback === "function" ? callback : coercion;
+          if (typeof cb !== "function") return;
+          if (window.__excel.selectedData == null) {
+            cb({ status: "failed", error: { message: "no selection data" } });
+            return;
+          }
+          cb({ status: "succeeded", value: window.__excel.selectedData });
+        }
+      },
       requirements: { isSetSupported: function () { return false; } }
     }
   };
