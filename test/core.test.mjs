@@ -45,6 +45,26 @@ test("Name Box addresses match the snip key", () => {
   assert.equal(core.lookupSnip(registry, "Sheet1", 25, 100, "$Z$101"), null);
 });
 
+test("a failed read still names the last cell or the newest snip", () => {
+  assert.equal(core.selectionReadTimeoutMs, 1000);
+  const z105 = core.cellFromAddress("Sheet1!$Z$105");
+  assert.equal(z105.addr, "Z105");
+  assert.equal(z105.col, 25);
+  assert.equal(z105.row, 104);
+  const xml = '<Worksheet ss:Name="Sheet1"><Row ss:Index="101"><Cell ss:Index="26"></Cell></Row></Worksheet>';
+  assert.equal(core.cellFromSelectedData(xml).addr, "Z101");
+  assert.equal(core.cellFromSelectedData('<c r="Z105"/>', "Sheet1").addr, "Z105");
+  const snip = { sheet: "Sheet1", addr: "Z100", doc: "invoice.pdf", page: 2, key: "Sheet1!Z100" };
+  const viaLast = core.gotoFallback({ sheet: "Sheet1", addr: "Z100", rec: snip }, null);
+  assert.equal(viaLast.path, "last-cell");
+  assert.equal(viaLast.rec.page, 2);
+  const viaSnip = core.gotoFallback({ sheet: "Sheet1", addr: "Z105" }, snip);
+  assert.equal(viaSnip.path, "latest-snip");
+  assert.equal(viaSnip.addr, "Z100");
+  const line = core.formatSelectionDebug({ raw: "Sheet1!$Z$105", key: "Sheet1!Z105", path: "address-only", registrySize: 1 });
+  assert.match(line, /path address-only/);
+});
+
 test("selection poll backs off and hides a short Office error", () => {
   assert.equal(core.nextPollDelay(false), 700);
   assert.equal(core.nextPollDelay(true), 1500);

@@ -460,6 +460,103 @@ function nextPollDelay(failed) {
   return failed ? 1500 : 700;
 }
 
+/* A live Excel.run in a full OneDrive often hangs. Go to source waits this long, then gives up on that call. */
+var selectionReadTimeoutMs = 1000;
+
+function columnIndexFromLetters(letters) {
+  var n = 0;
+  var s = String(letters || "").toUpperCase();
+  for (var i = 0; i < s.length; i++) {
+    var code = s.charCodeAt(i);
+    if (code < 65 || code > 90) return -1;
+    n = n * 26 + (code - 64);
+  }
+  return n - 1;
+}
+
+/* Turn "Sheet1!$Z$105" or "Z105" into sheet, addr, and 0-based indexes. */
+function cellFromAddress(raw, sheetHint) {
+  var text = String(raw == null ? "" : raw).trim();
+  if (!text) return null;
+  var key = normalizeCellKey(sheetHint || "", text);
+  var bang = key.lastIndexOf("!");
+  var sheet = bang > 0 ? key.slice(0, bang) : normalizeSheetName(sheetHint || "");
+  var addr = (bang >= 0 ? key.slice(bang + 1) : key).toUpperCase();
+  var match = addr.match(/^([A-Z]+)(\d+)$/);
+  if (!match || !sheet) return null;
+  var rowNum = parseInt(match[2], 10);
+  if (!rowNum) return null;
+  return {
+    sheet: sheet,
+    addr: match[1] + String(rowNum),
+    col: columnIndexFromLetters(match[1]),
+    row: rowNum - 1,
+    raw: text
+  };
+}
+
+/* getSelectedDataAsync may return an address string or an OOXML fragment that still names the cell. */
+function cellFromSelectedData(value, sheetHint) {
+  if (value == null) return null;
+  if (typeof value === "object" && value.address) {
+    return cellFromAddress(value.address, sheetHint || value.sheet || "");
+  }
+  var text = String(value);
+  var direct = cellFromAddress(text, sheetHint);
+  if (direct) return direct;
+  var sheet = sheetHint || "";
+  var named = text.match(/ss:Name="([^"]+)"/i) || text.match(/\bname="([^"]+)"/i);
+  if (named) sheet = named[1];
+  var ref = text.match(/\br="([A-Za-z]+\d+)"/);
+  if (ref) return cellFromAddress(ref[1], sheet);
+  var row = text.match(/<Row\b[^>]*\bss:Index="(\d+)"/i);
+  var cell = text.match(/<Cell\b[^>]*\bss:Index="(\d+)"/i);
+  if (row && cell) {
+    var col = columnIndexFromLetters(columnLetter(parseInt(cell[1], 10) - 1));
+    if (col >= 0) return cellFromAddress(columnLetter(col) + row[1], sheet);
+  }
+  return null;
+}
+
+/* When the live read fails: last cell that had a snip, otherwise the newest snip. */
+function gotoFallback(lastCell, latestSnip) {
+  if (lastCell && lastCell.rec && lastCell.sheet && lastCell.addr) {
+    return {
+      sheet: lastCell.sheet,
+      addr: lastCell.addr,
+      col: lastCell.col,
+      row: lastCell.row,
+      raw: lastCell.raw || (lastCell.sheet + "!" + lastCell.addr),
+      rec: lastCell.rec,
+      path: "last-cell"
+    };
+  }
+  if (latestSnip && latestSnip.sheet && (latestSnip.addr || latestSnip.key)) {
+    var addr = latestSnip.addr || String(latestSnip.key || "").split("!").pop();
+    return {
+      sheet: latestSnip.sheet,
+      addr: addr,
+      col: latestSnip.col,
+      row: latestSnip.row,
+      raw: latestSnip.sheet + "!" + addr,
+      rec: latestSnip,
+      path: "latest-snip"
+    };
+  }
+  if (lastCell && lastCell.sheet && lastCell.addr) {
+    return {
+      sheet: lastCell.sheet,
+      addr: lastCell.addr,
+      col: lastCell.col,
+      row: lastCell.row,
+      raw: lastCell.raw || (lastCell.sheet + "!" + lastCell.addr),
+      rec: lastCell.rec || null,
+      path: "last-cell"
+    };
+  }
+  return null;
+}
+
 function sourceStatusLine(sheet, addr, page) {
   return "Source for " + sheet + "!" + addr + ": page " + page;
 }
@@ -476,6 +573,7 @@ function formatSelectionDebug(info) {
     info.matchedKey ? ("match " + info.matchedKey) : "no match",
     (info.registrySize || 0) + " snips"
   ];
+  if (info.path) parts.push("path " + info.path);
   if (info.hooks) parts.push(String(info.hooks));
   if (info.error) parts.push("error " + info.error);
   return parts.join(" · ");
@@ -526,7 +624,12 @@ var CellSnipCore = {
   formatSelectionDebug: formatSelectionDebug,
   nextPollDelay: nextPollDelay,
   sourceStatusLine: sourceStatusLine,
-  officeErrorIsVisible: officeErrorIsVisible
+  officeErrorIsVisible: officeErrorIsVisible,
+  selectionReadTimeoutMs: selectionReadTimeoutMs,
+  columnIndexFromLetters: columnIndexFromLetters,
+  cellFromAddress: cellFromAddress,
+  cellFromSelectedData: cellFromSelectedData,
+  gotoFallback: gotoFallback
 };
 
 if (typeof module !== "undefined" && module.exports) {
