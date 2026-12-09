@@ -14,7 +14,7 @@ Character count: 62 (limit is under 100).
 
 ## Long description
 
-CellSnip is a free Excel task pane for accountants and small CPA firms. Open a PDF next to the workbook, select a cell, and drag a box. The value lands in that cell. A single amount such as $1,234.56 is written as a number. Sum adds the numbers in the box. Table writes rows and columns. Tie marks the cell as agreed to the source without replacing the amount. Go to source jumps back to the page and highlights the region you snipped.
+CellSnip is a free Excel task pane for accountants and small CPA firms. Open a PDF next to the workbook, select a cell, and drag a box. The value lands in that cell. A single amount such as $1,234.56 is written as a number. Sum adds the numbers in the box. Table is free: drag a box around a table, preview the rows and columns, merge or split a column if needed, then insert. The header stays text and amounts become numbers. Each cell links back to its own region on the page. Tie marks the cell as agreed to the source without replacing the amount. Go to source jumps back to the page and highlights the region you snipped.
 
 Scanned pages can be read with OCR that runs in the browser. The PDF is not uploaded to Novestco.
 

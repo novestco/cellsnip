@@ -86,32 +86,257 @@ function mergeAdjacentWords(items) {
   return merged;
 }
 
-function itemsToTable(items) {
-  const rows = groupRows(items);
-  if (!rows.length) return [[]];
-  const xs = items.map(i => i.x).sort((a, b) => a - b);
-  const gap = Math.max(10, median(items.map(i => i.h)) * 1.4);
-  const cols = [];
-  for (const x of xs) {
-    const found = cols.find(c => Math.abs(c - x) <= gap);
-    if (found === undefined) cols.push(x);
-  }
-  cols.sort((a, b) => a - b);
-  return rows.map(r => {
-    const cells = new Array(cols.length).fill("");
-    for (const it of r) {
-      let ci = 0, best = Infinity;
-      cols.forEach((c, i) => {
-        const d = Math.abs(c - it.x);
-        if (d < best) { best = d; ci = i; }
-      });
-      cells[ci] = cells[ci] ? cells[ci] + " " + it.str : it.str;
+function round2(n) {
+  return Math.round(n * 100) / 100;
+}
+
+function blankTableCell() {
+  return { text: "", value: "", items: [], rect: null, currency: false, x: null, x2: null };
+}
+
+function itemsToCell(items) {
+  const list = (items || []).filter(it => it && String(it.str || "").trim());
+  if (!list.length) return blankTableCell();
+  const sorted = list.slice().sort((a, b) => a.x - b.x || b.y - a.y);
+  const x = Math.min.apply(null, sorted.map(it => it.x));
+  const x2 = Math.max.apply(null, sorted.map(it => it.x + (it.w || 0)));
+  const y = Math.min.apply(null, sorted.map(it => it.y));
+  const y2 = Math.max.apply(null, sorted.map(it => it.y + (it.h || 0)));
+  return {
+    text: sorted.map(it => String(it.str).trim()).join(" ").replace(/\s+/g, " ").trim(),
+    value: "",
+    items: sorted.map(it => ({ str: String(it.str).trim(), x: it.x, y: it.y, w: it.w || 0, h: it.h || 0 })),
+    rect: [round2(x), round2(y), round2(x2), round2(y2)],
+    currency: false,
+    x: x,
+    x2: x2
+  };
+}
+
+/* Gaps inside a line are either word spaces or column gutters. */
+function columnGapThreshold(rows) {
+  const gaps = [];
+  for (let r = 0; r < rows.length; r++) {
+    const row = rows[r];
+    for (let i = 1; i < row.length; i++) {
+      const gap = row[i].x - (row[i - 1].x + (row[i - 1].w || 0));
+      if (gap > -1) gaps.push(gap);
     }
-    return cells.map(v => {
-      const c = coerce(v);
-      return c === "" ? "" : c;
-    });
+  }
+  if (!gaps.length) return Infinity;
+  const sorted = gaps.slice().sort((a, b) => a - b);
+  let bestIdx = 0;
+  let bestJump = 0;
+  for (let i = 0; i < sorted.length - 1; i++) {
+    const jump = sorted[i + 1] - sorted[i];
+    if (jump > bestJump) {
+      bestJump = jump;
+      bestIdx = i;
+    }
+  }
+  if (sorted.length >= 2 && bestJump >= 8 && sorted[bestIdx + 1] >= Math.max(10, sorted[bestIdx] * 1.8)) {
+    return (sorted[bestIdx] + sorted[bestIdx + 1]) / 2;
+  }
+  const med = sorted[Math.floor(sorted.length / 2)];
+  if (med >= 16) return Math.max(8, med * 0.55);
+  return Infinity;
+}
+
+function packRow(row, threshold) {
+  const cells = [];
+  let bucket = [];
+  let edge = null;
+  for (let i = 0; i < row.length; i++) {
+    const it = row[i];
+    if (bucket.length && edge != null && (it.x - edge) > threshold) {
+      cells.push(itemsToCell(bucket));
+      bucket = [];
+    }
+    bucket.push(it);
+    edge = it.x + (it.w || 0);
+  }
+  if (bucket.length) cells.push(itemsToCell(bucket));
+  return cells;
+}
+
+function discoverColumns(packedRows) {
+  const cols = [];
+  for (let r = 0; r < packedRows.length; r++) {
+    const cells = packedRows[r];
+    for (let c = 0; c < cells.length; c++) {
+      const cell = cells[c];
+      if (!cell.text) continue;
+      let best = -1;
+      let bestScore = 0;
+      for (let i = 0; i < cols.length; i++) {
+        const overlap = Math.min(cols[i].x2, cell.x2) - Math.max(cols[i].x, cell.x);
+        if (overlap > bestScore) {
+          bestScore = overlap;
+          best = i;
+        }
+      }
+      if (best === -1) {
+        const cx = (cell.x + cell.x2) / 2;
+        for (let i = 0; i < cols.length; i++) {
+          const cc = (cols[i].x + cols[i].x2) / 2;
+          const slack = Math.max(14, (cols[i].x2 - cols[i].x) * 0.35);
+          if (Math.abs(cx - cc) <= slack) {
+            best = i;
+            break;
+          }
+        }
+      }
+      if (best === -1) cols.push({ x: cell.x, x2: cell.x2 });
+      else {
+        cols[best].x = Math.min(cols[best].x, cell.x);
+        cols[best].x2 = Math.max(cols[best].x2, cell.x2);
+      }
+    }
+  }
+  cols.sort((a, b) => a.x - b.x);
+  return cols;
+}
+
+function placeCells(cells, columns) {
+  if (!columns.length) return [itemsToCell(cells.reduce((all, cell) => all.concat(cell.items), []))];
+  const line = columns.map(() => blankTableCell());
+  for (let n = 0; n < cells.length; n++) {
+    const cell = cells[n];
+    if (!cell.text) continue;
+    let ci = 0;
+    let best = -Infinity;
+    for (let i = 0; i < columns.length; i++) {
+      const col = columns[i];
+      const overlap = Math.min(col.x2, cell.x2) - Math.max(col.x, cell.x);
+      const score = overlap > 0 ? overlap : -Math.abs(((col.x + col.x2) / 2) - ((cell.x + cell.x2) / 2));
+      if (score > best) {
+        best = score;
+        ci = i;
+      }
+    }
+    if (line[ci].text) line[ci] = itemsToCell(line[ci].items.concat(cell.items));
+    else line[ci] = cell;
+  }
+  return line;
+}
+
+function looksLikeHeader(cells) {
+  const filled = cells.filter(cell => cell && String(cell.text || "").trim());
+  if (!filled.length) return false;
+  let textish = 0;
+  for (let i = 0; i < filled.length; i++) {
+    if (typeof coerce(filled[i].text) !== "number") textish++;
+  }
+  return textish > filled.length / 2;
+}
+
+function decorateTable(det) {
+  const header = !!det.header;
+  const rows = det.rows.map((row, r) => ({
+    cells: row.cells.map(cell => {
+      const text = cell && cell.text ? cell.text : "";
+      const keepText = header && r === 0;
+      const value = text ? (keepText ? text : coerce(text)) : "";
+      return {
+        text: text,
+        value: value,
+        items: cell && cell.items ? cell.items : [],
+        rect: cell && cell.rect ? cell.rect.slice() : null,
+        currency: !keepText && typeof value === "number" && /\$|\(/.test(text),
+        x: cell ? cell.x : null,
+        x2: cell ? cell.x2 : null
+      };
+    })
+  }));
+  const width = rows.length ? rows[0].cells.length : 0;
+  const columns = [];
+  for (let c = 0; c < width; c++) {
+    let x = Infinity;
+    let x2 = -Infinity;
+    for (let r = 0; r < rows.length; r++) {
+      const rect = rows[r].cells[c].rect;
+      if (!rect) continue;
+      x = Math.min(x, rect[0]);
+      x2 = Math.max(x2, rect[2]);
+    }
+    columns.push({ x: x === Infinity ? 0 : x, x2: x2 === -Infinity ? 0 : x2 });
+  }
+  return { header: header, columns: columns, rows: rows };
+}
+
+/* Rows from y, columns from the gaps between text boxes. The first row stays
+   text when it is mostly labels; later rows parse currency and (negatives). */
+function detectTable(items) {
+  const source = (items || []).filter(it => it && String(it.str || "").trim()).map(it => ({
+    str: String(it.str).trim(),
+    x: Number(it.x) || 0,
+    y: Number(it.y) || 0,
+    w: Number(it.w) || 0,
+    h: Number(it.h) || 8
+  }));
+  if (!source.length) return { header: false, columns: [], rows: [] };
+  const grouped = groupRows(source);
+  const threshold = columnGapThreshold(grouped);
+  const packed = grouped.map(row => packRow(row, threshold));
+  const columns = discoverColumns(packed);
+  const rows = packed.map(cells => ({ cells: placeCells(cells, columns) }));
+  const header = rows.length >= 2 && looksLikeHeader(rows[0].cells);
+  return decorateTable({ header: header, rows: rows });
+}
+
+function tableValues(det) {
+  if (!det || !det.rows || !det.rows.length) return [[]];
+  return det.rows.map(row => row.cells.map(cell => {
+    if (!cell || cell.value === undefined || cell.value === null) return "";
+    return cell.value;
+  }));
+}
+
+function itemsToTable(items) {
+  return tableValues(detectTable(items));
+}
+
+function mergeTableColumns(det, index) {
+  if (!det || !det.rows.length) return null;
+  const width = det.rows[0].cells.length;
+  if (index < 0 || index >= width - 1) return null;
+  const rows = det.rows.map(row => {
+    const cells = row.cells.slice();
+    const merged = itemsToCell((cells[index].items || []).concat(cells[index + 1].items || []));
+    cells.splice(index, 2, merged);
+    return { cells: cells };
   });
+  return decorateTable({ header: det.header, rows: rows });
+}
+
+function splitTableColumn(det, index) {
+  if (!det || !det.rows.length) return null;
+  const width = det.rows[0].cells.length;
+  if (index < 0 || index >= width) return null;
+  let best = null;
+  for (let r = 0; r < det.rows.length; r++) {
+    const items = (det.rows[r].cells[index].items || []).slice().sort((a, b) => a.x - b.x);
+    for (let i = 1; i < items.length; i++) {
+      const gap = items[i].x - (items[i - 1].x + (items[i - 1].w || 0));
+      const at = items[i - 1].x + (items[i - 1].w || 0) + gap / 2;
+      if (!best || gap > best.gap) best = { gap: gap, at: at };
+    }
+  }
+  if (!best || best.gap < 1) return null;
+  const rows = det.rows.map(row => {
+    const cells = row.cells.slice();
+    const items = cells[index].items || [];
+    const left = [];
+    const right = [];
+    for (let i = 0; i < items.length; i++) {
+      const mid = items[i].x + (items[i].w || 0) / 2;
+      if (mid <= best.at) left.push(items[i]);
+      else right.push(items[i]);
+    }
+    cells.splice(index, 1, itemsToCell(left), itemsToCell(right));
+    return { cells: cells };
+  });
+  return decorateTable({ header: det.header, rows: rows });
 }
 
 function mapTextItems(tc) {
@@ -601,6 +826,10 @@ var CellSnipCore = {
   groupRows: groupRows,
   itemsToText: itemsToText,
   itemsToTable: itemsToTable,
+  detectTable: detectTable,
+  tableValues: tableValues,
+  mergeTableColumns: mergeTableColumns,
+  splitTableColumn: splitTableColumn,
   mergeAdjacentWords: mergeAdjacentWords,
   mapTextItems: mapTextItems,
   filterItemsInRect: filterItemsInRect,

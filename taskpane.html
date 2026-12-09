@@ -78,6 +78,10 @@
     100%{ box-shadow: 0 0 0 14px rgba(184,134,11,0); }
   }
   .srcHighlight.pulse{ animation: cellsnipPulse .34s ease-out 3; z-index: 9; }
+  #tablePreview table{border-collapse:collapse;width:100%;font-size:11px}
+  #tablePreview th,#tablePreview td{border:1px solid #e6e0d4;padding:3px 4px;vertical-align:top}
+  #tablePreview th{background:#f5f3ee;font-weight:600}
+  #tablePreview .colTools{display:flex;flex-wrap:wrap;gap:3px;margin-top:3px}
   #emptyState{color:var(--muted);text-align:center;margin-top:80px;line-height:1.7;padding:0 20px}
   #emptyState .big{font-size:15px;color:var(--ink)}
   /* ---------- footer ---------- */
@@ -132,7 +136,7 @@
   <div class="row" id="modes">
     <button class="mode active" data-mode="text"  title="Drag a box: extracted text goes into the selected cell">Text<span class="kbd">1</span></button>
     <button class="mode" data-mode="sum"   title="Drag a box: all numbers inside are summed into the selected cell">Sum<span class="kbd">2</span></button>
-    <button class="mode" data-mode="table" title="Drag a box: text is split into rows and columns starting at the selected cell">Table<span class="kbd">3</span></button>
+    <button class="mode" data-mode="table" title="Drag a box around a table. Preview the rows, merge or split columns, then insert at the selected cell. Each cell links back to its own box.">Table<span class="kbd">3</span></button>
     <button class="mode" data-mode="tieout" title="Mark the selected cell as tied to this source without overwriting it">Tie ✓<span class="kbd">5</span></button>
   </div>
   <div id="hint">Select a cell in Excel, then drag a box on the PDF. The value lands in the cell and stays linked to this spot.</div>
@@ -304,6 +308,16 @@
     <button id="btnCloseDashboard" class="small">✕ Close</button>
   </div>
   <div id="dashboardContent" style="font-size:12px;"></div>
+</div>
+
+<div id="tablePreview" style="display:none; position:absolute; top:48px; left:10px; right:10px; background:#fff; color:#1b2a3a; border:1px solid #d8d3c8; box-shadow:0 8px 24px rgba(27,42,58,.25); padding:12px; z-index:1002; border-radius:8px; max-height:75%; overflow:auto;">
+  <div style="font-weight:700; margin-bottom:4px;">Table preview</div>
+  <p id="tablePreviewMeta" style="font-size:11px; color:#5c6b7a; margin-bottom:8px;"></p>
+  <div id="tablePreviewGrid" style="overflow:auto; max-height:280px; margin-bottom:8px;"></div>
+  <div style="display:flex; justify-content:flex-end; gap:6px;">
+    <button type="button" id="btnTableCancel" class="small">Cancel</button>
+    <button type="button" id="btnTableInsert" class="small" style="background:var(--ok); color:#fff;">Insert</button>
+  </div>
 </div>
 
 <div id="upgradeModal" style="display:none; position:absolute; top:48px; left:12px; right:12px; background:#fff; color:#1b2a3a; border:1px solid #d8d3c8; box-shadow:0 8px 24px rgba(27,42,58,.25); padding:14px; z-index:1001; border-radius:8px;">
@@ -1294,8 +1308,10 @@ async function handleSnip(rect, shiftKey=false){
       }
     }
     if (!items || !items.length){ status("No text items found in table selection box.", "err"); return; }
-    value = itemsToTable(items);
-    note = `Extracted table (${value.length} row(s))`;
+    const det = detectTable(items);
+    if (!det.rows.length || !det.columns.length){ status("No text items found in table selection box.", "err"); return; }
+    showTablePreview(det);
+    return;
   } else if (mode === "tieout" || mode === "variance"){
     // Compare PDF-extracted numeric value to current Excel cell value
     const pdfNums = raw ? parseNumbers(raw) : [];
@@ -1700,6 +1716,180 @@ async function writeSnip(mode, value, raw, pdfRect, note, shiftKey=false){
   await saveRegistry();
 }
 
+function showTablePreview(det) {
+  S.tableDraft = det;
+  renderTablePreview();
+  $("tablePreview").style.display = "block";
+  const size = det.rows.length + "×" + det.columns.length;
+  status("Table preview " + size + ". Merge or split a column, then insert.", "ok");
+}
+
+function renderTablePreview() {
+  const det = S.tableDraft;
+  const wrap = $("tablePreviewGrid");
+  if (!wrap) return;
+  wrap.replaceChildren();
+  if (!det || !det.rows.length) return;
+  const meta = $("tablePreviewMeta");
+  if (meta) {
+    meta.textContent = det.rows.length + " rows × " + det.columns.length + " columns. "
+      + (det.header ? "The first row stays text. " : "")
+      + "Each inserted cell links back to its own box.";
+  }
+  const table = document.createElement("table");
+  const thead = document.createElement("thead");
+  const hr = document.createElement("tr");
+  det.columns.forEach((col, i) => {
+    const th = document.createElement("th");
+    const label = document.createElement("div");
+    label.textContent = "Column " + (i + 1);
+    const tools = document.createElement("div");
+    tools.className = "colTools";
+    const split = document.createElement("button");
+    split.type = "button";
+    split.className = "small";
+    split.textContent = "Split";
+    split.title = "Split this column at its widest gap";
+    split.onclick = () => {
+      const next = splitTableColumn(S.tableDraft, i);
+      if (!next) {
+        status("That column has no gap to split.", "err");
+        return;
+      }
+      S.tableDraft = next;
+      renderTablePreview();
+    };
+    tools.appendChild(split);
+    if (i < det.columns.length - 1) {
+      const merge = document.createElement("button");
+      merge.type = "button";
+      merge.className = "small";
+      merge.textContent = "Merge";
+      merge.title = "Merge this column with the next one";
+      merge.onclick = () => {
+        const next = mergeTableColumns(S.tableDraft, i);
+        if (!next) return;
+        S.tableDraft = next;
+        renderTablePreview();
+      };
+      tools.appendChild(merge);
+    }
+    th.appendChild(label);
+    th.appendChild(tools);
+    hr.appendChild(th);
+  });
+  thead.appendChild(hr);
+  table.appendChild(thead);
+  const body = document.createElement("tbody");
+  det.rows.forEach((row, r) => {
+    const tr = document.createElement("tr");
+    row.cells.forEach(cell => {
+      const td = document.createElement("td");
+      const shown = cell && cell.value !== undefined && cell.value !== null ? cell.value : "";
+      td.textContent = String(shown);
+      if (det.header && r === 0) td.style.fontWeight = "600";
+      tr.appendChild(td);
+    });
+    body.appendChild(tr);
+  });
+  table.appendChild(body);
+  wrap.appendChild(table);
+}
+
+async function insertTablePreview() {
+  const det = S.tableDraft;
+  if (!det || !det.rows.length) return;
+  $("tablePreview").style.display = "none";
+  try {
+    await writeTable(det);
+  } catch (e) {
+    status("Excel write failed: " + (e.message || e), "err");
+  }
+}
+
+async function writeTable(det) {
+  const values = tableValues(det);
+  const rowCount = values.length;
+  const colCount = values.reduce((max, row) => Math.max(max, row.length), 0);
+  if (!rowCount || !colCount) {
+    status("Nothing to insert.", "err");
+    return;
+  }
+  const norm = values.map(row => {
+    const copy = row.slice();
+    while (copy.length < colCount) copy.push("");
+    return copy;
+  });
+  const placed = await Excel.run(async ctx => {
+    const rng = ctx.workbook.getSelectedRange();
+    rng.load(["rowIndex", "columnIndex", "worksheet/name"]);
+    await ctx.sync();
+    const sheet = rng.worksheet.name;
+    const originRow = rng.rowIndex;
+    const originCol = rng.columnIndex;
+    const formats = norm.map((row, r) => row.map((value, c) => {
+      const cell = det.rows[r] && det.rows[r].cells[c];
+      if (cell && cell.currency && typeof value === "number") return "$#,##0.00;($#,##0.00)";
+      return "General";
+    }));
+    const target = rng.worksheet.getRangeByIndexes(originRow, originCol, rowCount, colCount);
+    target.values = norm;
+    target.numberFormat = formats;
+    target.format.fill.color = FILL.table;
+    const anchor = cellKeyFromIndexes(sheet, originCol, originRow);
+    try {
+      if (Office.context.requirements.isSetSupported("ExcelApi", "1.10")) {
+        ctx.workbook.comments.add(anchor, "[CellSnip TABLE]\nSource: " + S.cur + ", p." + S.page + "\n" + rowCount + "×" + colCount);
+      }
+    } catch (_) {}
+    await ctx.sync();
+    return { sheet: sheet, originRow: originRow, originCol: originCol, anchor: anchor };
+  });
+  for (let r = 0; r < rowCount; r++) {
+    for (let c = 0; c < colCount; c++) {
+      const src = det.rows[r] && det.rows[r].cells[c];
+      const rect = tableSlotRect(det, r, c);
+      if (!rect) continue;
+      const addr = cellAddress(placed.originCol + c, placed.originRow + r);
+      const key = cellKeyFromIndexes(placed.sheet, placed.originCol + c, placed.originRow + r);
+      rememberSnip({
+        key: key,
+        sheet: placed.sheet,
+        addr: addr,
+        mode: "table",
+        value: norm[r][c] === "" ? "" : String(norm[r][c]),
+        doc: S.cur,
+        page: S.page,
+        rect: rect,
+        raw: src && src.text ? String(src.text).slice(0, 500) : "",
+        note: "Table " + (r + 1) + "," + (c + 1),
+        ts: new Date().toISOString()
+      }, { persist: false });
+      try { drawHighlight(rect, "table", key); } catch (e) { console.error("highlight", e); }
+    }
+  }
+  persistSessionSnips();
+  await saveRegistry();
+  refreshDocSelect();
+  status("table snip → " + placed.anchor + " (" + rowCount + "×" + colCount + ")", "ok");
+}
+
+function tableSlotRect(det, r, c) {
+  const src = det.rows[r] && det.rows[r].cells[c];
+  if (src && src.rect) return src.rect;
+  const col = det.columns[c];
+  if (!col || !(col.x2 > col.x)) return null;
+  let y = null;
+  let y2 = null;
+  for (const other of det.rows[r].cells) {
+    if (!other || !other.rect) continue;
+    y = y == null ? other.rect[1] : Math.min(y, other.rect[1]);
+    y2 = y2 == null ? other.rect[3] : Math.max(y2, other.rect[3]);
+  }
+  if (y == null) return null;
+  return [Math.round(col.x * 100) / 100, y, Math.round(col.x2 * 100) / 100, y2];
+}
+
 async function saveRegistry(){
   await Excel.run(async ctx => {
     let ws = ctx.workbook.worksheets.getItemOrNullObject(REG_SHEET);
@@ -1749,13 +1939,13 @@ async function saveRegistry(){
 
 const SESSION_SNIPS = "cellsnip.sessionSnips";
 
-function rememberSnip(rec) {
+function rememberSnip(rec, options) {
   const key = normalizeCellKey(rec.sheet, rec.addr || rec.key);
   rec.key = key;
   rec.addr = key.split("!").pop();
   S.registry.set(key, rec);
   S.lastSnipKey = key;
-  persistSessionSnips();
+  if (!options || options.persist !== false) persistSessionSnips();
 }
 
 function persistSessionSnips() {
@@ -3251,6 +3441,12 @@ async function createG703Template(docName) {
   updateSelRectColor();
   
   if ($("btnGoto")) $("btnGoto").onclick = gotoSource;
+  if ($("btnTableCancel")) $("btnTableCancel").onclick = () => {
+    S.tableDraft = null;
+    $("tablePreview").style.display = "none";
+    status("Table insert cancelled.", "ok");
+  };
+  if ($("btnTableInsert")) $("btnTableInsert").onclick = insertTablePreview;
   if ($("btnDeleteSnip")) $("btnDeleteSnip").onclick = deleteSnip;
   if ($("btnAutoMatch")) $("btnAutoMatch").onclick = autoSnip;
   if ($("btnOverview")) $("btnOverview").onclick = exportOverview;

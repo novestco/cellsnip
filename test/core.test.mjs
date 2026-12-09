@@ -14,6 +14,44 @@ test("amounts become numbers, including accounting negatives", () => {
   assert.equal(core.coerce("Rent 500"), "Rent 500");
 });
 
+test("a table keeps the header as text and links each cell", () => {
+  const items = [
+    { str: "Description", x: 72, y: 700, w: 70, h: 11 },
+    { str: "Amount", x: 280, y: 700, w: 48, h: 11 },
+    { str: "Note", x: 420, y: 700, w: 30, h: 11 },
+    { str: "Office", x: 72, y: 670, w: 40, h: 11 },
+    { str: "rent", x: 116, y: 670, w: 28, h: 11 },
+    { str: "$1,234.56", x: 280, y: 670, w: 62, h: 11 },
+    { str: "Paid", x: 420, y: 670, w: 30, h: 11 },
+    { str: "Fee", x: 72, y: 640, w: 24, h: 11 },
+    { str: "(25.50)", x: 280, y: 640, w: 46, h: 11 },
+    { str: "Accrual", x: 420, y: 640, w: 48, h: 11 }
+  ];
+  const det = core.detectTable(items);
+  assert.equal(det.header, true);
+  assert.equal(det.columns.length, 3);
+  assert.deepEqual(core.tableValues(det)[0], ["Description", "Amount", "Note"]);
+  assert.equal(det.rows[1].cells[0].text, "Office rent");
+  assert.equal(det.rows[1].cells[1].value, 1234.56);
+  assert.equal(det.rows[1].cells[1].currency, true);
+  assert.equal(det.rows[2].cells[1].value, -25.5);
+  assert.ok(det.rows[1].cells[0].rect[2] > det.rows[1].cells[0].rect[0]);
+  assert.ok(det.rows[1].cells[1].rect[0] > det.rows[1].cells[0].rect[2]);
+
+  const merged = core.mergeTableColumns(det, 1);
+  assert.equal(merged.columns.length, 2);
+  assert.match(merged.rows[1].cells[1].text, /\$1,234\.56/);
+  assert.match(merged.rows[1].cells[1].text, /Paid/);
+  assert.equal(typeof merged.rows[1].cells[1].value, "string");
+
+  const split = core.splitTableColumn(det, 0);
+  assert.ok(split);
+  assert.equal(split.columns.length, 4);
+  assert.equal(split.rows[1].cells[0].text, "Office");
+  assert.equal(split.rows[1].cells[1].text, "rent");
+  assert.equal(core.splitTableColumn(det, 1), null);
+});
+
 test("a boxed region becomes rows and columns", () => {
   const items = [
     { str: "Rent", x: 10, y: 100, w: 40, h: 10 },
