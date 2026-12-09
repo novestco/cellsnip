@@ -17,7 +17,7 @@ Do these steps in order. Items marked **human** cannot be done from this reposit
    - Offer ID: something stable such as `cellsnip`.
    - Alias: CellSnip.
 3. Product setup:
-   - Package: upload `manifest.xml` from the repository root (the copy whose `Version` is `1.2.0.0` and whose URLs are `https://novestco.github.io/cellsnip/...`).
+   - Package: upload `manifest.xml` from the repository root (the copy whose `Version` is `1.3.0.0` and whose URLs are `https://novestco.github.io/cellsnip/...`).
    - The add-in is hosted. There is no separate web app package.
    - **Additional purchases: select the checkbox** that the product requires a service or offers additional in-app purchases. CellSnip Pro is that service. It is not available for purchase yet. Say that in the reviewer notes (step 5).
 4. Properties / legal and support. Use these exact URLs:
@@ -58,7 +58,7 @@ Checked against the add-in-only manifest rules and certification policy 1120.1:
 - `SourceLocation` and every icon URL are `https://novestco.github.io/cellsnip/...`. No localhost.
 - `IconUrl` is 32×32 (`icon-32.png`). `HighResolutionIconUrl` is 64×64 (`icon-64.png`). Ribbon images in `VersionOverrides` are 16, 32, and 80.
 - `AppDomains` lists only the pages host plus the two CDNs the pane loads (cdnjs, jsDelivr).
-- Version is `1.2.0.0`. Increment the four-part version on every later submission.
+- Version is `1.3.0.0`. Increment the four-part version on every later submission.
 - The description states that some firm features require a separate CellSnip Pro subscription.
 
 ## 5. Reviewer notes (human)

@@ -33,7 +33,7 @@ Free work stays on your machine: the PDF, the snip, and the OCR. Pro is the work
 4. Choose **Text**, **Sum**, or **Table**, then drag a box.
    - **Text** writes the text. A single amount such as `$1,234.56` or `(1,234.50)` is stored as a number.
    - **Sum** adds every number in the box.
-   - **Table** writes rows and columns starting at the selected cell.
+   - **Table** is free. Drag a box around the table, check the preview, and merge or split a column if the gaps are wrong. Insert writes the grid at the selected cell. The header row stays text. Amounts such as `$1,234.56` and `(25.50)` become numbers. Every cell keeps its own source box, so Go to source highlights that cell rather than the whole table.
 5. **Tie ✓** marks the cell as agreed to that source and leaves the amount in place.
 6. Select a snipped cell and click **Go to source**.
 7. **Export backup** writes a sheet listing every snip.
@@ -43,7 +43,7 @@ Snip records live on a hidden `_CellSnip` sheet, so they travel with the workboo
 ## Hosted URL
 
 - Site: <https://novestco.github.io/cellsnip/>
-- Task pane: <https://novestco.github.io/cellsnip/taskpane.html?v=7>
+- Task pane: <https://novestco.github.io/cellsnip/taskpane.html?v=8>
 - Manifest: <https://novestco.github.io/cellsnip/manifest.xml>
 - Privacy: <https://novestco.github.io/cellsnip/privacy.html>
 - Terms: <https://novestco.github.io/cellsnip/terms.html>
@@ -114,7 +114,7 @@ The tests cover number parsing, the license gate, and a browser run that opens a
 
 ## Limits
 
-- Table columns are inferred from gaps. Check the block Excel writes.
+- Table columns are inferred from gaps in the text. The preview can merge or split a column before insert. Scanned tables depend on OCR and are less reliable than text PDFs.
 - OCR quality depends on the scan. The language data is downloaded on first use.
 - Cell comments need Excel 2019 or Microsoft 365. The snip still works without them.
 - The Pro lock is a client-side gate so the product has a place to plug in billing. It is not copy protection. Charging for AI and team features has to happen on a server.

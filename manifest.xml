@@ -6,7 +6,7 @@
            xsi:type="TaskPaneApp">
 
   <Id>07517983-9fb0-4a02-a9ad-7ec9b93823e1</Id>
-  <Version>1.2.0.0</Version>
+  <Version>1.3.0.0</Version>
   <ProviderName>Novestco</ProviderName>
   <DefaultLocale>en-US</DefaultLocale>
   <DisplayName DefaultValue="CellSnip"/>
@@ -32,7 +32,7 @@
   </Requirements>
 
   <DefaultSettings>
-    <SourceLocation DefaultValue="https://novestco.github.io/cellsnip/taskpane.html?v=7"/>
+    <SourceLocation DefaultValue="https://novestco.github.io/cellsnip/taskpane.html?v=8"/>
   </DefaultSettings>
 
   <Permissions>ReadWriteDocument</Permissions>
@@ -79,7 +79,7 @@
         <bt:Image id="CellSnip.Icon80" DefaultValue="https://novestco.github.io/cellsnip/icon-80.png"/>
       </bt:Images>
       <bt:Urls>
-        <bt:Url id="CellSnip.Taskpane.Url" DefaultValue="https://novestco.github.io/cellsnip/taskpane.html?v=7"/>
+        <bt:Url id="CellSnip.Taskpane.Url" DefaultValue="https://novestco.github.io/cellsnip/taskpane.html?v=8"/>
       </bt:Urls>
       <bt:ShortStrings>
         <bt:String id="CellSnip.GroupLabel" DefaultValue="CellSnip"/>

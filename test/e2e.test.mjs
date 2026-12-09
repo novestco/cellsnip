@@ -226,7 +226,7 @@ test("core snip flow: open a PDF, snip value sum and table, jump back to the hig
     assert.deepEqual(sumValue, [[150.25]]);
 
     await page.click('.mode[data-mode="table"]');
-    const tableValue = await page.evaluate(async () => {
+    await page.evaluate(async () => {
       const S = window.CellSnipState;
       const tc = await S.pageObj.getTextContent();
       const hits = tc.items.filter(it => ["Rent", "500.00", "Fees", "25.50"].includes(it.str));
@@ -242,10 +242,22 @@ test("core snip flow: open a PDF, snip value sum and table, jump back to the hig
         w: Math.abs(p2[0] - p1[0]),
         h: Math.abs(p2[1] - p1[1])
       }, false);
-      const writes = window.__excel.writes.filter(write => write.sheet === "Sheet1");
-      return writes[writes.length - 1].values;
     });
-    const flat = tableValue.flat().map(String);
+    await page.waitForSelector("#tablePreview", { state: "visible" });
+    assert.match(await page.locator("#tablePreview").innerText(), /Rent/);
+    assert.match(await page.locator("#tablePreview").innerText(), /Merge/);
+    await page.click("#btnTableInsert");
+    await page.waitForFunction(() => {
+      return window.__excel.writes.some(write => write.sheet === "Sheet1" && JSON.stringify(write.values).includes("Rent"));
+    });
+    const tableValue = await page.evaluate(() => {
+      const writes = window.__excel.writes.filter(write => write.sheet === "Sheet1" && JSON.stringify(write.values).includes("Rent"));
+      const linked = [...window.CellSnipState.registry.values()].filter(rec => rec.mode === "table" && rec.rect);
+      return { values: writes[writes.length - 1].values, links: linked.length, rects: linked.map(rec => rec.rect.join(",")) };
+    });
+    assert.ok(tableValue.links >= 4, "each table cell keeps its own source box");
+    assert.equal(new Set(tableValue.rects).size, tableValue.rects.length);
+    const flat = tableValue.values.flat().map(String);
     assert.ok(flat.includes("Rent") && flat.includes("Fees"), JSON.stringify(tableValue));
     assert.ok(flat.map(Number).includes(500) && flat.map(Number).includes(25.5), JSON.stringify(tableValue));
 
